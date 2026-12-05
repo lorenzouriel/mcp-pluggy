@@ -4,11 +4,11 @@ Thin read-only tools over the Pluggy API. Tools deliver data; the model does the
 No ledger contract, no categorisation, no deduplication, no server-side aggregation.
 
 Status: **M0 through M3 are built and verified against live data, plus
-`list_credit_card_bills`.** Four tools ship: `list_connections`, `list_accounts`,
-`list_transactions`, `list_credit_card_bills`. 269 tests pass, and
-`list_transactions` reconciles to the cent against the raw API across every account and
-currency. The four questions at the bottom of this file are answered, and what the build
-measured is recorded in [DESIGN.md](DESIGN.md) §2, §5, §8, §10–§13.
+`list_credit_card_bills` and `search_transactions`.** Five tools ship: `list_connections`,
+`list_accounts`, `list_transactions`, `search_transactions`, `list_credit_card_bills`. 321
+tests pass, and `list_transactions` reconciles to the cent against the raw API across every
+account and currency. The four questions at the bottom of this file are answered, and what
+the build measured is recorded in [DESIGN.md](DESIGN.md) §2, §5, §5a, §8, §10–§14.
 
 ## Scope of the first pass
 
@@ -20,7 +20,7 @@ Three tools, in this order, because they settle the output format every later to
 
 Then, once the format is proven on real data: `search_transactions`,
 `list_credit_card_bills`, `list_investments`, `list_investment_transactions`, `list_loans`,
-`list_categories`, `ofx_transactions`.
+`list_categories`, `ofx_transactions`. The first two of those are done.
 
 Explicitly **not** building: `refresh_connection` (see DESIGN.md §4), `get_identity`
 (PII into the context window, no analytical value), `list_connectors` (one connector exists).
@@ -126,9 +126,13 @@ work. The authoritative total lives in the bills tool. See DESIGN.md §14.
   Pagamento` renders as `Nu Pagamentos S.A. - Ins`. Unique and usable, but ugly.
 - **The `.env` protection hook has a false positive.** It matches the literal `.env`, which
   also matches `os.environ`, so it blocks scripts that never touch credentials.
-- **The next tools**: `search_transactions`, `list_investments`,
-  `list_investment_transactions`, `list_loans`, `list_categories`, `ofx_transactions`.
-  `list_credit_card_bills` was pulled forward out of this list and is done.
+- **The next tools**: `list_investments`, `list_investment_transactions`, `list_loans`,
+  `list_categories`, `ofx_transactions`. `list_credit_card_bills` and `search_transactions`
+  are done.
+- **`search_transactions` never fires its `INCOMPLETE SCAN` warning on this data.** The
+  deepest account holds 930 rows over the five-year maximum window, against a per-account
+  read bound of 2,000, so the path is covered by tests only. It stays because the bound is a
+  function of the row ceiling, which is configurable.
 
 ## Carried over from the old server
 

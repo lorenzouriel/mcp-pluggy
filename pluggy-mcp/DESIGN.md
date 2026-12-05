@@ -18,7 +18,7 @@ is a thin projection of a Pluggy read endpoint.
 
 **The objection, recorded:** all arithmetic then falls on the model, and an LLM summing
 hundreds of rows fails *silently and plausibly*. A wrong total looks exactly like a right one.
-This is accepted deliberately, and contained by §5, §6, §7 and §10 to §14 — which are
+This is accepted deliberately, and contained by §5, §5a, §6, §7 and §10 to §14 — which are
 therefore not optional polish, they are what makes this design safe.
 
 Every one of those containment sections exists because the failure it describes **actually
@@ -120,6 +120,64 @@ No cursor is handed back for the model to continue with. A cursor is only valid 
 query that produced it, and a half-paged statement invites exactly the partial sum this
 section exists to prevent. Narrowing the window, or taking one account at a time, is the
 documented way forward.
+
+## 5a. Search filters here, so the ceiling applies to matches
+
+Pluggy has no searchable transaction endpoint. Every filter parameter tried against
+`/v2/transactions` is rejected outright — `search`, `q`, `description`, `category`,
+`categoryId`, `type`, `amountFrom`, `amountTo`, `amountGte`, `min`, `max`, each with
+`400 INVALID_PARAMETERS "Query parameter 'x' is not accepted by this endpoint"` — and v1
+`/transactions`, which the docs still describe with filters, answers `410
+ENDPOINT_DEPRECATED`. The endpoint accepts `accountId`, `dateFrom`, `dateTo` and a cursor.
+
+So `search_transactions` reads the window and filters in this process. That moves the hazard:
+the filter is exact, and the **read** is what can quietly return too little. A search that
+capped its fetch and then filtered would answer "3 matches" for a window holding thirty, and
+nothing in the output would hint at it. Two rules follow.
+
+**The ceiling applies to matches, not to the scan.** The scan runs to a per-account bound set
+well above the ceiling; the ceiling then trims the matches. A low ceiling costs rows shown,
+never rows examined.
+
+**The scan's completeness is reported separately from the truncation.** Two distinct
+warnings, because they mean opposite things: `TRUNCATED` says more matches exist and are
+counted, `INCOMPLETE SCAN` says rows were never examined so missing matches are counted
+nowhere. Only the second makes "no matches" unsafe to read as "none exist", and the
+no-results text says which of the two happened.
+
+**This is the one tool that can state the real count §5 says is unavailable.** Because the
+filtering happens here, every match was counted by us: `5 of 251 matches are shown` is
+verified live, against a window whose 1,481 rows were all scanned. §5's limit is a property
+of Pluggy's cursor pagination, not of this server, and it does not reach a figure we compute
+ourselves.
+
+Two matching rules, both measured over a year of live rows rather than assumed:
+
+**Case and accents are folded.** 29% of descriptions carry an accent, and both spellings
+occur in the same data. `transferencia` matches 4 rows unfolded and 251 folded; `debito` 1
+and 74; `aplicacao` 3 and 70. Returning the plausible handful is worse than returning
+nothing, because a handful looks like an answer.
+
+**Terms are required, not adjacent.** Descriptions are structured, typically `Transferência
+enviada pelo Pix|MERCHANT NAME LTDA`, so a two-word query rarely appears as a contiguous
+substring. Measured: `pix eletropaulo` matches 0 rows as a substring and 3 as terms;
+`transferencia rita` 0 and 15; `credito conta` 0 and 6. Single-word queries are identical
+under both rules, so all-terms matching never does worse.
+
+Text is matched against the **full** description, not the printed one. The column is capped
+at 64 characters and 1.8% of live descriptions are longer, with real search terms in the cut
+tail: `ELETROPAULO METROPOLITANA ELETRICIDADE DE SAO PAULO` loses `ELETRICIDADE`. The row
+carries an unprinted folded copy for this, and the footer says a match may sit in text not
+shown.
+
+A negative `min_amount` is an error rather than a silent zero-match, since §10 made `amount`
+a magnitude: the error says to pass `flow=out` instead. A search with no criteria is also an
+error, naming `list_transactions`, because with no filter the two tools differ only in
+default window — 365 days here, as a search usually asks when something was paid.
+
+The `INCOMPLETE SCAN` path is covered by tests but has never fired against live data: the
+deepest account holds 930 rows over the five-year maximum window, against a per-account bound
+of 2,000.
 
 ## 6. A broken item degrades with a banner, never silently
 

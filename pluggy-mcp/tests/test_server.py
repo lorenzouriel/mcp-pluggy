@@ -77,7 +77,10 @@ async def test_setup_errors_reach_the_model_with_their_message(monkeypatch) -> N
         await mod.list_connections()
 
 
-@pytest.mark.parametrize("name", ["list_connections", "list_accounts", "list_transactions"])
+@pytest.mark.parametrize(
+    "name",
+    ["list_connections", "list_accounts", "list_transactions", "search_transactions"],
+)
 async def test_every_tool_is_registered(tools, name: str) -> None:
     assert name in tools
 
@@ -227,3 +230,163 @@ async def test_asking_a_bank_account_for_bills_says_why(monkeypatch) -> None:
 
     with pytest.raises(ToolError, match="not a credit card"):
         await mod.list_credit_card_bills(account_id=checking.account_id)
+
+
+def _stub_state(monkeypatch, accounts):
+    """Wire every tool's dependencies to stubs, and hand back the fake client.
+
+    Each tool's happy path is otherwise never executed: the error-path tests all
+    raise before the fetch call, which once let a NameError there ship.
+    """
+    from pluggy_mcp import server as mod
+    from pluggy_mcp.accounts import AccountFetch
+    from pluggy_mcp.connections import Connection
+
+    item = "9f0d2a3e-1111-4b5c-8d7e-6f5a4b3c2d1e"
+    api = object()
+
+    async def fake_state():
+        return api, mod.Config(items=(item,))
+
+    async def fake_connections(_api, items):
+        return [Connection(items[0], payload={"status": "UPDATED"})], "config.yml"
+
+    async def fake_accounts(_api, _items):
+        return AccountFetch(accounts=list(accounts))
+
+    monkeypatch.setattr(mod._state, "get", fake_state)
+    monkeypatch.setattr(mod, "resolve_connections", fake_connections)
+    monkeypatch.setattr(mod, "fetch_accounts", fake_accounts)
+    return api
+
+
+async def test_list_transactions_passes_the_client_and_ceiling_through(monkeypatch) -> None:
+    from pluggy_mcp import server as mod
+    from pluggy_mcp.transactions import Statement, Window
+
+    account = _account("aaaaaaaa-0000-0000-0000-000000000000")
+    api = _stub_state(monkeypatch, [account])
+    seen = {}
+
+    async def fake_statement(client, accounts, window, *, labels, max_rows):
+        seen.update(client=client, accounts=accounts, max_rows=max_rows)
+        return Statement(window=window, ceiling=max_rows)
+
+    monkeypatch.setattr(mod, "fetch_statement", fake_statement)
+
+    out = await mod.list_transactions(days=30)
+
+    assert seen["client"] is api
+    assert seen["accounts"] == [account]
+    assert seen["max_rows"] == 800
+    assert out
+
+
+async def test_list_credit_card_bills_passes_the_client_and_ceiling_through(monkeypatch) -> None:
+    from pluggy_mcp import server as mod
+    from pluggy_mcp.accounts import Account
+    from pluggy_mcp.bills import BillFetch
+
+    card = Account(
+        account_id="bbbbbbbb-0000-0000-0000-000000000000",
+        item_id="9f0d2a3e-1111-4b5c-8d7e-6f5a4b3c2d1e",
+        name="croma", kind="CREDIT", subtype="CREDIT_CARD",
+        currency="BRL", balance=10.0,
+    )
+    api = _stub_state(monkeypatch, [card])
+    seen = {}
+
+    async def fake_bills(client, cards, *, labels, max_rows, recent):
+        seen.update(client=client, cards=cards, max_rows=max_rows, recent=recent)
+        return BillFetch()
+
+    monkeypatch.setattr(mod, "fetch_bills", fake_bills)
+
+    out = await mod.list_credit_card_bills(recent=3)
+
+    assert seen["client"] is api
+    assert seen["cards"] == [card]
+    assert seen["max_rows"] == 800
+    assert seen["recent"] == 3
+    assert out
+
+
+async def test_the_search_tool_takes_the_documented_arguments(tools) -> None:
+    properties = (tools["search_transactions"].input_schema.get("properties") or {}).keys()
+
+    assert set(properties) == {
+        "text", "category", "min_amount", "max_amount", "flow",
+        "date_from", "date_to", "days", "account_id", "ids",
+    }
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "At least one of",
+        "accents ignored",
+        "no search endpoint",
+        "how many rows were scanned",
+        "not that none exist",
+    ],
+)
+async def test_the_search_description_states_every_trap(tools, rule: str) -> None:
+    assert rule in (tools["search_transactions"].description or "")
+
+
+async def test_a_search_with_no_criteria_is_refused() -> None:
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    from pluggy_mcp import server as mod
+
+    with pytest.raises(ToolError, match="list_transactions"):
+        await mod.search_transactions()
+
+
+async def test_a_search_criterion_is_validated_before_any_account_is_read(monkeypatch) -> None:
+    """Otherwise a bad flow costs a full scan before failing."""
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    from pluggy_mcp import server as mod
+
+    async def boom():
+        raise AssertionError("state must not be built for an invalid criterion")
+
+    monkeypatch.setattr(mod._state, "get", boom)
+
+    with pytest.raises(ToolError, match="money leaving"):
+        await mod.search_transactions(text="uber", flow="debit")
+
+
+async def test_search_passes_the_client_criteria_and_ceiling_through(monkeypatch) -> None:
+    from pluggy_mcp import server as mod
+    from pluggy_mcp.search import SearchResult
+
+    account = _account("aaaaaaaa-0000-0000-0000-000000000000")
+    api = _stub_state(monkeypatch, [account])
+    seen = {}
+
+    async def fake_search(client, accounts, window, *, labels, criteria, max_rows):
+        seen.update(client=client, window=window, criteria=criteria, max_rows=max_rows)
+        return SearchResult(window=window, criteria=criteria, ceiling=max_rows)
+
+    monkeypatch.setattr(mod, "search", fake_search)
+
+    out = await mod.search_transactions(text="uber")
+
+    assert seen["client"] is api
+    assert seen["criteria"].terms == ("uber",)
+    assert seen["max_rows"] == 800
+    assert seen["window"].days == 365
+    assert out
+
+
+async def test_list_accounts_renders_without_touching_the_network(monkeypatch) -> None:
+    from pluggy_mcp import server as mod
+
+    account = _account("aaaaaaaa-0000-0000-0000-000000000000")
+    _stub_state(monkeypatch, [account])
+
+    out = await mod.list_accounts()
+
+    assert account.account_id in out

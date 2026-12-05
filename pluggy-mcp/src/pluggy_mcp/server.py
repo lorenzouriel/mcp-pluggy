@@ -19,6 +19,13 @@ from .connections import (
     render_connections,
     resolve_connections,
 )
+from .search import (
+    SEARCH_WINDOW_DAYS,
+    CriteriaError,
+    build_criteria,
+    render_search,
+    search,
+)
 from .transactions import (
     WindowError,
     fetch_statement,
@@ -194,6 +201,7 @@ async def list_transactions(
     except WindowError as exc:
         raise ToolError(str(exc)) from exc
 
+    api, config = await _state.get()
     connections, fetch, accounts = await _resolve_accounts(account_id)
     labels = label_accounts(accounts)
     statement = await fetch_statement(
@@ -205,6 +213,78 @@ async def list_transactions(
 
     return render_statement(
         statement,
+        accounts=accounts,
+        labels=labels,
+        degraded=degraded_lines(connections),
+        show_ids=ids,
+    )
+
+
+@mcp.tool(
+    name="search_transactions",
+    title="Search transactions",
+    annotations=READ_ONLY,
+)
+async def search_transactions(
+    text: str | None = None,
+    category: str | None = None,
+    min_amount: float | None = None,
+    max_amount: float | None = None,
+    flow: str | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    days: int | None = None,
+    account_id: str | None = None,
+    ids: bool = False,
+) -> str:
+    """Find transactions matching text, a category or an amount range. Last 365 days by default.
+
+    At least one of `text`, `category`, `min_amount`, `max_amount` or `flow` is
+    required; with none of them, use list_transactions instead. The window and
+    `account_id` work as in list_transactions, and the default window is wider
+    because a search is usually asking when something was paid.
+
+    `text` matches the description with case and accents ignored, so
+    "transferencia" finds "Transferência" — in a year of real data that is 251
+    rows rather than 4. Several words are all required but need not be adjacent:
+    "pix eletropaulo" matches "Transferência enviada pelo Pix|ELETROPAULO
+    METROPOLITANA". Match is on the full description, which the column truncates,
+    so a match may sit in text not shown.
+
+    `flow` is "out" for money leaving or "in" for money arriving. Amounts are
+    magnitudes, so `min_amount`/`max_amount` are positive and direction belongs
+    in `flow`, never in a negative amount.
+
+    Pluggy has no search endpoint, so the rows are read and then filtered here.
+    That makes the scan the weak point rather than the filter: read the line
+    saying how many rows were scanned and whether that was every row in the
+    window. "No matches" after an incomplete scan means none were found in what
+    was searched, not that none exist.
+    """
+    try:
+        criteria = build_criteria(text, category, min_amount, max_amount, flow)
+    except CriteriaError as exc:
+        raise ToolError(str(exc)) from exc
+    try:
+        window = resolve_window(date_from, date_to, days, default_days=SEARCH_WINDOW_DAYS)
+    except WindowError as exc:
+        raise ToolError(str(exc)) from exc
+
+    api, config = await _state.get()
+    connections, fetch, accounts = await _resolve_accounts(account_id)
+    labels = label_accounts(accounts)
+    result = await search(
+        api,
+        accounts,
+        window,
+        labels=labels,
+        criteria=criteria,
+        max_rows=config.max_rows,
+    )
+    result.failures.extend(fetch.failures)
+
+    return render_search(
+        result,
         accounts=accounts,
         labels=labels,
         degraded=degraded_lines(connections),

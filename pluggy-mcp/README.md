@@ -4,8 +4,9 @@ Read-only MCP server over the [Pluggy](https://docs.pluggy.ai) API (Open Finance
 Thin tools that hand back your bank, card, investment and loan data; the model does the
 analysis.
 
-> **In progress.** Four tools work: `list_connections`, `list_accounts`,
-> `list_transactions` and `list_credit_card_bills`. The rest are not built yet.
+> **In progress.** Five tools work: `list_connections`, `list_accounts`,
+> `list_transactions`, `search_transactions` and `list_credit_card_bills`. The rest are not
+> built yet.
 > Start with [PLAN.md](PLAN.md) for build order and the open questions,
 > then [DESIGN.md](DESIGN.md) for the decisions and their reasoning.
 
@@ -16,7 +17,7 @@ analysis.
 | `list_connections` ✅ | Per-connection status and data freshness |
 | `list_accounts` ✅ | Checking, savings and credit-card accounts, with balances |
 | `list_transactions` ✅ | The statement as TSV: posting date, direction, purchase date, installment |
-| `search_transactions` | Search by text, amount range and category, across accounts |
+| `search_transactions` ✅ | Search by text, amount range, category and direction, across accounts |
 | `list_credit_card_bills` ✅ | Bills: due date, closing date, total, payments, finance charges |
 | `list_investments` | Current portfolio positions, each with its own currency |
 | `list_investment_transactions` | Contributions and withdrawals, to compute returns |
@@ -26,12 +27,14 @@ analysis.
 
 The first three settled the output format the rest follow. `list_credit_card_bills` was
 pulled forward because a card's statement total cannot be derived from its transactions.
+`search_transactions` filters in this process, because Pluggy has no search endpoint — see
+[DESIGN.md §5a](DESIGN.md).
 
 ## Running it
 
 ```bash
 uv sync
-uv run pytest              # 269 tests, no credentials or network needed
+uv run pytest              # 321 tests, no credentials or network needed
 uv run pluggy-mcp          # stdio server; it waits for a client, so this looks idle
 ```
 
