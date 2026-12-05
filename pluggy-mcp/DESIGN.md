@@ -3,8 +3,9 @@
 Decisions and why. Several exist to prevent a specific failure mode rather than for taste —
 if you are about to change one, read the reasoning first.
 
-Most were made before implementation. **§10, §11, §13 and §15 were not: they are failures the build
-walked into on real data**, and they are the sections most worth reading, because each one
+Most were made before implementation. **§10, §11, §13, §15 and §16 were not: they are
+failures the build walked into on real data**, and they are the sections most worth reading,
+because each one
 produced a confident wrong answer before it was understood. Where a measurement contradicted
 an earlier draft of this file, the correction is recorded in place rather than quietly edited
 over — §2, §5 and §8 each say what they used to claim and why it was wrong.
@@ -18,7 +19,7 @@ is a thin projection of a Pluggy read endpoint.
 
 **The objection, recorded:** all arithmetic then falls on the model, and an LLM summing
 hundreds of rows fails *silently and plausibly*. A wrong total looks exactly like a right one.
-This is accepted deliberately, and contained by §5, §5a, §6, §7 and §10 to §15 — which are
+This is accepted deliberately, and contained by §5, §5a, §6, §7 and §10 to §16 — which are
 therefore not optional polish, they are what makes this design safe.
 
 Every one of those containment sections exists because the failure it describes **actually
@@ -442,7 +443,65 @@ Unlike `/v2/transactions`, `/investments` is page-numbered and returns `total`, 
 here states the real count that §5 cannot. It requires an `itemId` — `400` without one — so
 the read fans out per connection, as `/accounts` and `/bills` do.
 
-## 16. What is deliberately not here
+## 16. A loan's remaining amount is not its balance, and every rate is a fraction
+
+Three traps, all measured over 17 live contracts, all of the §10 class.
+
+**`totalRemainingAmount` is a schedule, not a debt.** It sums the installments still due, so
+it carries interest that has not accrued yet. On the largest live contract it reproduced
+`24 × nextInstallmentAmount` to the cent — 39,595.5844 against 39,595.584 — while the bank's
+own `payments.contractOutstandingBalance` for the same contract read **30,970.41**. The gap is
+R$8,625 of future interest. Across all contracts the two figures differ by **27.8%**
+(42,670.05 against 33,377.28), so reading the top-level field as debt overstates it by a
+quarter.
+
+It is worse than merely different: `totalRemainingAmount` is **null on an overdraft that owed
+R$718.69**, because a revolving limit has no schedule to sum. A reader taking a missing value
+as no debt misses the debt entirely. So `outstanding` here is `contractOutstandingBalance`,
+which was present and correct on every contract that owed money, and the column that sums the
+schedule ships as `scheduled_remaining` — named so it cannot be mistaken for a payoff figure.
+
+**No field says whether a contract is closed.** `settlementDate` is null on 5 of the 12
+contracts that owe nothing, and 2 of those still report an installment as due. There is no
+`status`. So the open/closed filter is `outstanding`, and the footer says so rather than
+implying a settlement date was consulted. A contract whose balance is *unknown* is never
+hidden: nothing proves a missing figure is zero, and a loan hidden is a loan missed.
+
+**Every rate is a fraction, and `taxPeriodicity` is unreliable.** A `CET` of `2.146577` is
+**214.66% a year** — a real figure for Brazilian personal credit, and off by 100x if printed
+bare. All rates are therefore rendered as percentages. Worse, on 8 contracts a rate labelled
+`YEARLY` sits **14x to 16x below the CET of the same contract**; compounded monthly it lands
+within 1.8 to 5.5 points of it, which fees and IOF cover. The same 1.59% figure appears
+labelled `YEARLY` on one bank and `MONTHLY` on the other. So the footer tells the model not to
+convert using the stated periodicity, and to compare on `cet`, which Bacen defines as the
+annual total cost including interest, fees and IOF. A `cet` of `0.00%` is a bank that reported
+none, not a free loan — the live overdraft reads `0.00%` beside a nominal `151.82%`.
+
+Two findings that shaped the columns:
+
+**`totalNumberOfInstallments` is a term, not a count of payments.** Its unit lives in
+`typeNumberOfInstallments`, and it matched the span from `contractDate` to `dueDate` within
+two months on **15 of 17** contracts. On the 9 whose unit is `MONTH` while the periodicity is
+`YEARLY`, reading it as a payment count overstates the schedule twelvefold: `69 MONTH` at
+`YEARLY` is about 6 payments over 69 months. The first draft of this tool printed
+`2/69 YEARLY`, which claimed exactly that, so it ships as `paid`, `term` (with its unit) and
+`periodicity` in three separate columns.
+
+**`contractAmount` is not comparable across types.** On the `CHEQUE_ESPECIAL` it is the
+R$1,000 limit, not money borrowed. Summing the column adds a limit nobody owes to debts that
+are real, so the footer names the case.
+
+`payments.releases` is deliberately not printed. It is not the payment history: on 6 of 17
+contracts it lists fewer releases than `paidInstallments` claims — one reports 25 paid and a
+single release — so a table of them would invite "I paid once". The late-payment charges
+inside them came to about R$70 across the whole history, which does not pay for a block that
+cannot be summed. `contractedFinanceCharges` are penalty *rates* for scenarios, not amounts
+charged, and are left out for the same reason.
+
+Like `/investments`, `/loans` is page-numbered, returns `total`, and answers `400` without an
+`itemId`, so the read fans out per connection.
+
+## 17. What is deliberately not here
 
 - **`get_identity`** — serves no analysis, and would dump CPF and address into the context
   window and the harness logs.

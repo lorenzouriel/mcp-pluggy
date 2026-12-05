@@ -20,6 +20,7 @@ from .connections import (
     resolve_connections,
 )
 from .investments import fetch_investments, render_investments
+from .loans import fetch_loans, render_loans
 from .search import (
     SEARCH_WINDOW_DAYS,
     CriteriaError,
@@ -348,6 +349,61 @@ async def list_investments(
         api, items, max_rows=config.max_rows, include_closed=include_closed
     )
     return render_investments(fetch, show_ids=ids)
+
+
+@mcp.tool(
+    name="list_loans",
+    title="List loans and financing",
+    annotations=READ_ONLY,
+)
+async def list_loans(
+    include_settled: bool = False,
+    ids: bool = False,
+) -> str:
+    """Loan and financing contracts: what is owed, what it costs, what is scheduled.
+
+    Contracts that still owe something by default; `include_settled` adds the
+    ones whose outstanding balance is 0. `ids` adds the loan_id and the bank's
+    own contract number.
+
+    `outstanding` is the debt: what the bank says is owed today. Use it, and
+    nothing else, for how much is owed.
+
+    `scheduled_remaining` is NOT the payoff balance. It sums the installments
+    still scheduled, so it carries interest that has not accrued yet and always
+    exceeds `outstanding`. It answers "what will this cost if I pay it to
+    maturity", never "what do I owe". It is also absent on revolving credit that
+    does carry a balance, so a missing value is not an absence of debt.
+
+    `contracted` is the size of the contract, and on a revolving limit such as
+    CHEQUE_ESPECIAL it is the limit rather than money borrowed. Summing it across
+    contracts does not produce a debt.
+
+    `cet` and `interest` are annual percentages, already converted from the
+    fractions Pluggy returns. `cet` is the Custo Efetivo Total, the regulated
+    annual total cost including interest, fees and IOF, and it is the only
+    figure comparable between contracts. Where `interest` disagrees with `cet`
+    by more than a few points, the periodicity labelling the rate is wrong, not
+    the `cet`. A `cet` of 0.00% means the bank reported none.
+
+    `term` is the contract's length in the unit printed with it, NOT a number of
+    payments: a term of "69 MONTH" at YEARLY periodicity is about 6 payments
+    over 69 months. `paid` is the payments actually made, and the two need not
+    reconcile with each other.
+
+    No field states whether a contract is closed: a settlement date is missing
+    on many contracts that owe nothing. This tool filters on `outstanding`.
+    """
+    api, config = await _client()
+    try:
+        items = await _item_ids(api, config)
+    except (ConfigError, AuthError, DiscoveryUnavailable) as exc:
+        raise ToolError(str(exc)) from exc
+
+    fetch = await fetch_loans(
+        api, items, max_rows=config.max_rows, include_settled=include_settled
+    )
+    return render_loans(fetch, show_ids=ids)
 
 
 @mcp.tool(

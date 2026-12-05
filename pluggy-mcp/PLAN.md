@@ -4,12 +4,12 @@ Thin read-only tools over the Pluggy API. Tools deliver data; the model does the
 No ledger contract, no categorisation, no deduplication, no server-side aggregation.
 
 Status: **M0 through M3 are built and verified against live data, plus
-`list_credit_card_bills`, `search_transactions` and `list_investments`.** Six tools ship:
-`list_connections`, `list_accounts`, `list_transactions`, `search_transactions`,
-`list_credit_card_bills`, `list_investments`. 371 tests pass, and `list_transactions`
-reconciles to the cent against the raw API across every account and currency. The four
-questions at the bottom of this file are answered, and what the build measured is recorded
-in [DESIGN.md](DESIGN.md) §2, §5, §5a, §8, §10–§15.
+`list_credit_card_bills`, `search_transactions`, `list_investments` and `list_loans`.** Seven
+tools ship: `list_connections`, `list_accounts`, `list_transactions`, `search_transactions`,
+`list_credit_card_bills`, `list_investments`, `list_loans`. 417 tests pass, and
+`list_transactions` reconciles to the cent against the raw API across every account and
+currency. The four questions at the bottom of this file are answered, and what the build
+measured is recorded in [DESIGN.md](DESIGN.md) §2, §5, §5a, §8, §10–§16.
 
 ## Scope of the first pass
 
@@ -21,7 +21,8 @@ Three tools, in this order, because they settle the output format every later to
 
 Then, once the format is proven on real data: `search_transactions`,
 `list_credit_card_bills`, `list_investments`, `list_investment_transactions`, `list_loans`,
-`list_categories`, `ofx_transactions`. The first three of those are done.
+`list_categories`, `ofx_transactions`. All but `list_investment_transactions`,
+`list_categories` and `ofx_transactions` are done.
 
 Explicitly **not** building: `refresh_connection` (see DESIGN.md §4), `get_identity`
 (PII into the context window, no analytical value), `list_connectors` (one connector exists).
@@ -127,12 +128,19 @@ work. The authoritative total lives in the bills tool. See DESIGN.md §14.
   Pagamento` renders as `Nu Pagamentos S.A. - Ins`. Unique and usable, but ugly.
 - **The `.env` protection hook has a false positive.** It matches the literal `.env`, which
   also matches `os.environ`, so it blocks scripts that never touch credentials.
-- **The next tools**: `list_investment_transactions`, `list_loans`, `list_categories`,
-  `ofx_transactions`. `list_credit_card_bills`, `search_transactions` and `list_investments`
-  are done.
+- **The next tools**: `list_investment_transactions`, `list_categories`, `ofx_transactions`.
+  `list_credit_card_bills`, `search_transactions`, `list_investments` and `list_loans` are
+  done.
 - **`list_investments` prints no `quantity` or unit price.** For fixed income they are
   internal bookkeeping that fails to reconcile with `balance` on 18 of 95 positions. An
   equities or ETF position would want them, and this portfolio has none to test against.
+- **`list_loans` prints no payment releases and no warranty.** `payments.releases` is not
+  the payment history — 6 of 17 contracts list fewer releases than `paidInstallments` claims,
+  one reporting 25 paid against a single release — so a table of them would read as a
+  complete history. The `warranties` block, which shows 10 contracts secured against FGTS,
+  is left out as contract fine print rather than a figure; it may be worth a column later.
+- **No contract in this data is in arrears**, so `list_loans`' `past_due` column and the
+  footer line that explains it are covered by tests only.
 - **`search_transactions` never fires its `INCOMPLETE SCAN` warning on this data.** The
   deepest account holds 930 rows over the five-year maximum window, against a per-account
   read bound of 2,000, so the path is covered by tests only. It stays because the bound is a

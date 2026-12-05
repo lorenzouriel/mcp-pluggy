@@ -442,6 +442,54 @@ async def test_investments_passes_the_client_items_and_ceiling_through(monkeypat
     assert out
 
 
+async def test_the_loans_tool_takes_the_documented_arguments(tools) -> None:
+    properties = (tools["list_loans"].input_schema.get("properties") or {}).keys()
+
+    assert set(properties) == {"include_settled", "ids"}
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "`outstanding` is the debt",
+        "NOT the payoff balance",
+        "a missing value is not an absence of debt",
+        "it is the limit rather than money borrowed",
+        "Custo Efetivo Total",
+        "NOT a number of\npayments",
+        "No field states whether a contract is closed",
+    ],
+)
+async def test_the_loans_description_states_every_trap(tools, rule: str) -> None:
+    assert rule in (tools["list_loans"].description or "")
+
+
+async def test_loans_passes_the_client_items_and_ceiling_through(monkeypatch) -> None:
+    from pluggy_mcp import server as mod
+    from pluggy_mcp.loans import LoanFetch
+
+    account = _account("aaaaaaaa-0000-0000-0000-000000000000")
+    api = _stub_state(monkeypatch, [account])
+    seen = {}
+
+    async def fake_loans(client, items, *, max_rows, include_settled):
+        seen.update(
+            client=client, items=list(items),
+            max_rows=max_rows, include_settled=include_settled,
+        )
+        return LoanFetch()
+
+    monkeypatch.setattr(mod, "fetch_loans", fake_loans)
+
+    out = await mod.list_loans(include_settled=True)
+
+    assert seen["client"] is api
+    assert seen["items"] == ["9f0d2a3e-1111-4b5c-8d7e-6f5a4b3c2d1e"]
+    assert seen["max_rows"] == 800
+    assert seen["include_settled"] is True
+    assert out
+
+
 TOOL_CALLS = {
     "list_connections": lambda m: m.list_connections(),
     "list_accounts": lambda m: m.list_accounts(),
@@ -449,6 +497,7 @@ TOOL_CALLS = {
     "search_transactions": lambda m: m.search_transactions(text="uber"),
     "list_credit_card_bills": lambda m: m.list_credit_card_bills(),
     "list_investments": lambda m: m.list_investments(),
+    "list_loans": lambda m: m.list_loans(),
 }
 
 
