@@ -4,7 +4,8 @@ Read-only MCP server over the [Pluggy](https://docs.pluggy.ai) API (Open Finance
 Thin tools that hand back your bank, card, investment and loan data; the model does the
 analysis.
 
-> **In progress.** Nine tools work: everything below except `ofx_transactions`.
+> **All ten tools work.** `ofx_transactions` is the only one not yet verified
+> against a real bank export — see [DESIGN.md §19](DESIGN.md).
 > Start with [PLAN.md](PLAN.md) for build order and the open questions,
 > then [DESIGN.md](DESIGN.md) for the decisions and their reasoning.
 
@@ -21,7 +22,7 @@ analysis.
 | `list_investment_transactions` ✅ | Purchases, withdrawals and tax, with when money moved |
 | `list_loans` ✅ | Loans and financing: what is owed, the annual cost, the schedule |
 | `list_categories` ✅ | Pluggy's category tree: the exact strings a category filter needs |
-| `ofx_transactions` | An OFX statement file as TSV — needs no Pluggy account at all |
+| `ofx_transactions` ✅ | An OFX statement file as TSV — needs no Pluggy account at all |
 
 The first three settled the output format the rest follow. `list_credit_card_bills` was
 pulled forward because a card's statement total cannot be derived from its transactions.
@@ -46,6 +47,15 @@ and `Food and drinks` returns 2 against a subtree of 77. `list_categories` print
 with each row's parent so the descendants can be asked for and added. The names are English
 even on a Brazilian account. See [DESIGN.md §18](DESIGN.md).
 
+`ofx_transactions` reads a file instead of the API, and it is the only thing here that touches
+the filesystem. It reads `.ofx` and `.qfx` files inside one configured directory
+(`pluggy-mcp/statements` by default) and nothing else: a name that climbs out of it, or any
+other extension, is refused. Call it with no arguments to see what is there. **Its parser has
+not been verified against a real bank export** — no OFX file existed in this project to test
+against — so treat a total from it as unreconciled until one has been read. The sign
+convention is the likeliest thing to be wrong, which is why it prints both `flow` and the
+file's own `type` and warns when they disagree. See [DESIGN.md §19](DESIGN.md).
+
 A loan's `totalRemainingAmount` is **not what is owed**: it sums the installments still
 scheduled, interest included, and it is absent on revolving credit that does carry a balance.
 `list_loans` reports the bank's own outstanding balance as `outstanding` and that schedule
@@ -57,7 +67,7 @@ separately. Every rate Pluggy returns is a fraction — a `CET` of `2.146577` is
 
 ```bash
 uv sync
-uv run pytest              # 496 tests, no credentials or network needed
+uv run pytest              # 556 tests, no credentials or network needed
 uv run pluggy-mcp          # stdio server; it waits for a client, so this looks idle
 ```
 

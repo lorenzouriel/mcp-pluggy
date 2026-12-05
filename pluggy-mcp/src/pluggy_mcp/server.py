@@ -23,6 +23,14 @@ from .connections import (
 from .investments import fetch_investments, render_investments
 from .loans import fetch_loans, render_loans
 from .movements import UNKNOWN_POSITION_HINT, fetch_movements, render_movements
+from .ofx import (
+    OfxError,
+    read_statement,
+    render_files,
+    render_ofx,
+    resolve_within,
+    statement_files,
+)
 from .search import (
     SEARCH_WINDOW_DAYS,
     CriteriaError,
@@ -511,6 +519,54 @@ async def list_loans(
         api, items, max_rows=config.max_rows, include_settled=include_settled
     )
     return render_loans(fetch, show_ids=ids)
+
+
+@mcp.tool(
+    name="ofx_transactions",
+    title="Read an OFX statement file",
+    annotations=READ_ONLY,
+)
+async def ofx_transactions(file: str | None = None, ids: bool = False) -> str:
+    """Transactions from an OFX or QFX statement file. Needs no Pluggy account.
+
+    Call it with no `file` to list the statements available; then pass one by
+    name. This is the only tool here that reads the filesystem, and it reads
+    nothing but an .ofx or .qfx file inside one configured directory: a name
+    that climbs out of it, or any other extension, is refused.
+
+    `amount` is a magnitude and `flow` is "out" or "in", exactly as in
+    list_transactions, so spending is the sum of `amount` where `flow = out`
+    whatever the account. `flow` comes from the sign of TRNAMT, which is the
+    field OFX defines; `type` is the file's own TRNTYPE label, kept so the two
+    can be compared. Where they disagree a warning counts the rows, and the
+    whole file's directions should be checked against the bank before anything
+    is summed.
+
+    A file is a snapshot of whenever it was exported, and nothing refreshes it.
+    Where its period overlaps list_transactions, the same transaction is in
+    both and must not be counted twice.
+    """
+    # load_config, not _client: this tool reaches no API, so a missing
+    # PLUGGY_CLIENT_ID must not stop it. It is the one tool that works with no
+    # Pluggy account at all, which is most of why it exists.
+    try:
+        config = load_config()
+    except ConfigError as exc:
+        raise ToolError(str(exc)) from exc
+    directory = config.statements_dir
+
+    if file is None:
+        return render_files(directory, statement_files(directory))
+
+    try:
+        path = resolve_within(directory, file)
+        statement = read_statement(path, max_rows=config.max_rows)
+    except OfxError as exc:
+        raise ToolError(str(exc)) from exc
+    except OSError as exc:
+        raise ToolError(f"{file!r} could not be read: {exc.strerror or exc}") from exc
+
+    return render_ofx(statement, show_ids=ids)
 
 
 @mcp.tool(
