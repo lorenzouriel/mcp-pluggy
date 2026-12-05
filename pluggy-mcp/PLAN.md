@@ -3,15 +3,13 @@
 Thin read-only tools over the Pluggy API. Tools deliver data; the model does the analysis.
 No ledger contract, no categorisation, no deduplication, no server-side aggregation.
 
-Status: **all ten tools are built.** Nine are verified against live data:
+Status: **every tool is built and verified against live data.** Nine ship:
 `list_connections`, `list_accounts`, `list_transactions`, `search_transactions`,
 `list_credit_card_bills`, `list_investments`, `list_investment_transactions`, `list_loans`,
-`list_categories`. The tenth, `ofx_transactions`, is verified only against fixtures, because
-no OFX file exists here to test against — see the open items below and
-[DESIGN.md §19](DESIGN.md). 556 tests pass, and `list_transactions` reconciles to the cent
-against the raw API across every account and currency. The four questions at the bottom of
-this file are answered, and what the build measured is recorded in [DESIGN.md](DESIGN.md)
-§2, §5, §5a, §8, §10–§19.
+`list_categories`. 497 tests pass, and `list_transactions` reconciles to the cent against the
+raw API across every account and currency. The four questions at the bottom of this file are
+answered, and what the build measured is recorded in [DESIGN.md](DESIGN.md) §2, §5, §5a, §8,
+§10–§18.
 
 ## Scope of the first pass
 
@@ -23,10 +21,18 @@ Three tools, in this order, because they settle the output format every later to
 
 Then, once the format is proven on real data: `search_transactions`,
 `list_credit_card_bills`, `list_investments`, `list_investment_transactions`, `list_loans`,
-`list_categories`, `ofx_transactions`. All of them are done.
+`list_categories`. All of them are done.
 
 Explicitly **not** building: `refresh_connection` (see DESIGN.md §4), `get_identity`
 (PII into the context window, no analytical value), `list_connectors` (one connector exists).
+
+Also **not** shipping: `ofx_transactions`. It was built and then removed. It was the only
+tool that could not be verified the way every other one was — no `.ofx` file exists in this
+project, so its parser was tested against fixtures written from the OFX 1.0.2 spec rather
+than against a bank. It was also the only code here that read the filesystem, which is a
+surface the read-only guarantee of DESIGN.md §3 says nothing about. Shipping an unreconciled
+parser and a file-read primitive to save a bank that is not on Open Finance was not worth it.
+It is recoverable from git history if a real export ever makes it verifiable.
 
 ## Milestones, with your checkpoints
 
@@ -129,13 +135,6 @@ work. The authoritative total lives in the bills tool. See DESIGN.md §14.
   Pagamento` renders as `Nu Pagamentos S.A. - Ins`. Unique and usable, but ugly.
 - **The `.env` protection hook has a false positive.** It matches the literal `.env`, which
   also matches `os.environ`, so it blocks scripts that never touch credentials.
-- **`ofx_transactions` has never been run on a real bank export.** It is the one tool in
-  this project that broke the build's own rule of measuring before shipping, because no
-  `.ofx` file exists here. Its fixtures were written from the OFX 1.0.2 spec and the
-  documented Brazilian quirks, not captured from a bank. **Export one month from Santander or
-  Nubank as OFX, drop it in `pluggy-mcp/statements/`, and reconcile it against
-  `list_transactions` for the same period.** Until then a total from it is unreconciled, and
-  the sign convention is the likeliest thing to be wrong.
 - **63 of Pluggy's 130 categories never appear in this data.** `list_categories` returns the
   whole vocabulary because telling which ones occur would mean reading every transaction. A
   model can be filtered against reality by searching for a category and getting no rows, but
@@ -171,11 +170,12 @@ Worth salvaging rather than rewriting — all of it tested:
 | `client.py` | read-only allowlist + forbidden-substring check | the whole read-only guarantee |
 | `client.py` | auth, 2h key TTL, retry-once on 401, pagination | already handles a key expiring mid-sync |
 | `server.py` | `_STATUS_MEANING`, `_STALE_AFTER_HOURS` | encodes what each Pluggy status means for a sync |
-| ~~`ofx.py`~~ | **nothing: it was never in this repository** | see below |
+| ~~`ofx.py`~~ | **nothing: it was never in this repository** | see the note below |
 
 **Correction.** This table was written from memory of another project, and `ofx.py` has
-never existed in this repository's git history. Nothing was salvaged: `src/pluggy_mcp/ofx.py`
-is new code, written from the OFX 1.0.2 spec. The rows above it did carry over and are real.
+never existed in this repository's git history, so there was nothing to salvage. A parser was
+written from the OFX 1.0.2 spec instead, and then removed — see the end of "Scope of the
+first pass". The rows above it did carry over and are real.
 
 Being dropped: `ledger.py` entirely (`COLUMNS`, `to_row`, `to_values`, `txn_id`, the category,
 merchant and FX maps) and `test_contract_sync.py` with it.

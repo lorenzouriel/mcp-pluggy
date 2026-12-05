@@ -40,14 +40,3 @@
 # and must not be summed. MCP_MAX_ROWS in the environment overrides this.
 #
 # max_rows: 800
-
-# Where ofx_transactions looks for .ofx and .qfx files, and the only directory
-# it may read. Relative to nothing: give an absolute path, or leave it out and
-# it is pluggy-mcp/statements. PLUGGY_MCP_STATEMENTS in the environment wins
-# over this.
-#
-# Whatever is set here is the whole fence. A file name that climbs out of the
-# directory is refused, and so is any extension other than .ofx or .qfx, so
-# this tool cannot be talked into reading anything else on the machine.
-#
-# statements_dir: /home/you/Documents/extratos

@@ -32,7 +32,6 @@ _PLACEHOLDER_IDS = frozenset(
 
 _PACKAGE_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG_PATH = _PACKAGE_ROOT / "config" / "config.yml"
-DEFAULT_STATEMENTS_DIR = _PACKAGE_ROOT / "statements"
 
 
 class ConfigError(Exception):
@@ -46,9 +45,6 @@ class Config:
     items: tuple[str, ...] = ()
     max_rows: int = DEFAULT_MAX_ROWS
     source: Path | None = None
-    # The one directory ofx_transactions may read. Nothing else here touches
-    # the filesystem, so this is the whole of that surface.
-    statements_dir: Path = DEFAULT_STATEMENTS_DIR
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,10 +84,7 @@ def load_config(path: Path | None = None) -> Config:
     """
     resolved = path or config_path()
     if not resolved.exists():
-        return Config(
-            max_rows=_parse_max_rows(None, resolved),
-            statements_dir=_parse_statements_dir(None),
-        )
+        return Config(max_rows=_parse_max_rows(None, resolved))
 
     try:
         raw = yaml.safe_load(resolved.read_text(encoding="utf-8")) or {}
@@ -104,7 +97,6 @@ def load_config(path: Path | None = None) -> Config:
         items=_parse_items(raw.get("items"), resolved),
         max_rows=_parse_max_rows(raw.get("max_rows"), resolved),
         source=resolved,
-        statements_dir=_parse_statements_dir(raw.get("statements_dir")),
     )
 
 
@@ -154,15 +146,6 @@ def _parse_items(value: object, source: Path) -> tuple[str, ...]:
             raise ConfigError(f"item id {item_id} is listed twice in {source}")
         items.append(item_id)
     return tuple(items)
-
-
-def _parse_statements_dir(file_value: object) -> Path:
-    """Where ofx_transactions may read. PLUGGY_MCP_STATEMENTS wins over the file."""
-    env_value = environment().get("PLUGGY_MCP_STATEMENTS")
-    raw = env_value if env_value else file_value
-    if raw is None or not str(raw).strip():
-        return DEFAULT_STATEMENTS_DIR
-    return Path(str(raw).strip()).expanduser()
 
 
 def _parse_max_rows(file_value: object, source: Path) -> int:

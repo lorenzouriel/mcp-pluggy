@@ -641,76 +641,6 @@ async def test_categories_passes_the_client_and_ceiling_through(monkeypatch) -> 
     assert out
 
 
-async def test_the_ofx_tool_takes_the_documented_arguments(tools) -> None:
-    properties = (tools["ofx_transactions"].input_schema.get("properties") or {}).keys()
-
-    assert set(properties) == {"file", "ids"}
-
-
-@pytest.mark.parametrize(
-    "rule",
-    [
-        "Needs no Pluggy account",
-        "only tool here that reads the filesystem",
-        "climbs out of it, or any other extension, is refused",
-        "`flow` comes from the sign of TRNAMT",
-        "must not be counted twice",
-    ],
-)
-async def test_the_ofx_description_states_every_trap(tools, rule: str) -> None:
-    assert rule in (tools["ofx_transactions"].description or "")
-
-
-async def test_ofx_lists_the_directory_when_given_no_file(monkeypatch, tmp_path) -> None:
-    from pluggy_mcp import server as mod
-    from pluggy_mcp.config import Config
-
-    monkeypatch.setattr(mod, "load_config", lambda: Config(statements_dir=tmp_path))
-    (tmp_path / "nov.ofx").write_text("<OFX><BANKTRANLIST></BANKTRANLIST></OFX>")
-
-    out = await mod.ofx_transactions()
-
-    assert "nov.ofx" in out
-    assert "Pass one by name" in out
-
-
-async def test_ofx_reads_the_named_file(monkeypatch, tmp_path) -> None:
-    from pluggy_mcp import server as mod
-    from pluggy_mcp.config import Config
-
-    monkeypatch.setattr(mod, "load_config", lambda: Config(statements_dir=tmp_path))
-    (tmp_path / "nov.ofx").write_text(
-        "<OFX><BANKMSGSRSV1><STMTRS><CURDEF>BRL\n"
-        "<BANKACCTFROM><ACCTID>12349999</BANKACCTFROM>\n"
-        "<BANKTRANLIST><STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261105"
-        "<TRNAMT>-10.00<FITID>A<MEMO>CAFE</STMTTRN></BANKTRANLIST>"
-        "</STMTRS></BANKMSGSRSV1></OFX>"
-    )
-
-    out = await mod.ofx_transactions(file="nov.ofx")
-
-    assert "CAFE" in out
-    assert "\tout\t10.00\t" in out
-
-
-async def test_ofx_refuses_a_path_outside_the_directory_through_the_tool(
-    monkeypatch, tmp_path
-) -> None:
-    """The fence has to hold at the tool boundary, not only in the helper."""
-    from mcp.server.mcpserver.exceptions import ToolError
-
-    from pluggy_mcp import server as mod
-    from pluggy_mcp.config import Config
-
-    (tmp_path / "secret.ofx").write_text("x")
-    inside = tmp_path / "statements"
-    inside.mkdir()
-    monkeypatch.setattr(mod, "load_config", lambda: Config(statements_dir=inside))
-
-    with pytest.raises(ToolError, match="outside the statements directory"):
-        await mod.ofx_transactions(file="../secret.ofx")
-
-
 TOOL_CALLS = {
     "list_connections": lambda m: m.list_connections(),
     "list_accounts": lambda m: m.list_accounts(),
@@ -721,7 +651,6 @@ TOOL_CALLS = {
     "list_loans": lambda m: m.list_loans(),
     "list_investment_transactions": lambda m: m.list_investment_transactions(),
     "list_categories": lambda m: m.list_categories(),
-    "ofx_transactions": lambda m: m.ofx_transactions(),
 }
 
 
@@ -729,18 +658,13 @@ async def test_every_registered_tool_is_exercised_below(tools) -> None:
     """So a new tool cannot quietly skip the setup-error check.
 
     Asks the server which tools it registered rather than guessing from the
-    module's names. An earlier version matched a `list_`/`search_` prefix, and
-    ofx_transactions slipped past it unexercised.
+    module's names. An earlier version matched a `list_`/`search_` prefix, which
+    silently excused any tool not named that way.
     """
     assert set(tools) == set(TOOL_CALLS)
 
 
-# ofx_transactions reaches no API, so a missing credential must NOT stop it.
-# Its own config error is checked separately, just below.
-NEEDS_CREDENTIALS = sorted(set(TOOL_CALLS) - {"ofx_transactions"})
-
-
-@pytest.mark.parametrize("name", NEEDS_CREDENTIALS)
+@pytest.mark.parametrize("name", sorted(TOOL_CALLS))
 async def test_a_setup_error_reaches_the_model_from_every_tool(monkeypatch, name) -> None:
     """ToolError is the only exception the SDK passes a message for; every other
     one arrives as a bare "Error executing tool", hiding the fix."""
@@ -757,46 +681,11 @@ async def test_a_setup_error_reaches_the_model_from_every_tool(monkeypatch, name
         await TOOL_CALLS[name](mod)
 
 
-async def test_ofx_works_with_no_pluggy_credentials_at_all(monkeypatch, tmp_path) -> None:
-    """The one tool that needs no Pluggy account. If it touched _state it would.
-
-    An earlier version routed it through _client(), which loads credentials, so a
-    machine with no PLUGGY_CLIENT_ID could not read a file off its own disk.
-    """
-    from pluggy_mcp import server as mod
-    from pluggy_mcp.config import Config
-
-    async def boom():
-        raise mod.ConfigError("PLUGGY_CLIENT_ID is not set")
-
-    monkeypatch.setattr(mod._state, "get", boom)
-    monkeypatch.setattr(mod, "load_config", lambda: Config(statements_dir=tmp_path))
-
-    out = await mod.ofx_transactions()
-
-    assert "No OFX statement in" in out
-
-
-async def test_a_broken_config_reaches_the_model_from_ofx(monkeypatch) -> None:
-    from mcp.server.mcpserver.exceptions import ToolError
-
-    from pluggy_mcp import server as mod
-
-    def broken():
-        raise mod.ConfigError("config.yml is not valid YAML")
-
-    monkeypatch.setattr(mod, "load_config", broken)
-
-    with pytest.raises(ToolError, match="not valid YAML"):
-        await mod.ofx_transactions()
-
-
 def test_no_two_modules_export_the_same_name_into_the_server() -> None:
-    """ofx.render_statement was shadowed by transactions.render_statement.
+    """Two modules exporting one name let the later import win, silently.
 
-    Both were imported into server.py, the later import won, and the OFX tool
-    silently rendered through the wrong function. Nothing failed until a test
-    called it.
+    A tool then runs through the wrong function and nothing fails until a test
+    calls it, so the collision is caught here instead.
     """
     import ast
     from collections import defaultdict

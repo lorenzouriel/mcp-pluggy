@@ -3,7 +3,7 @@
 Decisions and why. Several exist to prevent a specific failure mode rather than for taste —
 if you are about to change one, read the reasoning first.
 
-Most were made before implementation. **§10, §11, §13 and §15 to §19 were not: they are
+Most were made before implementation. **§10, §11, §13 and §15 to §18 were not: they are
 failures the build walked into on real data**, and they are the sections most worth reading,
 because each one
 produced a confident wrong answer before it was understood. Where a measurement contradicted
@@ -19,7 +19,7 @@ is a thin projection of a Pluggy read endpoint.
 
 **The objection, recorded:** all arithmetic then falls on the model, and an LLM summing
 hundreds of rows fails *silently and plausibly*. A wrong total looks exactly like a right one.
-This is accepted deliberately, and contained by §5, §5a, §6, §7 and §10 to §19 — which are
+This is accepted deliberately, and contained by §5, §5a, §6, §7 and §10 to §18 — which are
 therefore not optional polish, they are what makes this design safe.
 
 Every one of those containment sections exists because the failure it describes **actually
@@ -208,10 +208,9 @@ in the footer of every statement it returns, rather than at the handshake. They 
 to one tool's output, and a caveat printed beside the rows is read every time, where a
 handshake rule is read once at the start of a long conversation.
 
-## 8. Config holds nothing secret
+## 8. Config is item ids and nothing else
 
-`config.yml` holds `items:`, plus `max_rows:` and the `statements_dir:` that §19 fences
-`ofx_transactions` to. What it never holds is a credential. Those come from
+`config.yml` holds `items:`. Credentials come from
 `PLUGGY_CLIENT_ID` and `PLUGGY_CLIENT_SECRET` in the environment, or from a gitignored
 `.env` — never from `config.yml`, which is the one file in this project that is safe to
 read aloud.
@@ -607,74 +606,7 @@ be worth, and a model holding all of it can work out a subtree itself. `search_t
 now points at it from its own description, because a `category` argument with no stated
 vocabulary is how the parent trap gets walked into.
 
-## 19. The one tool that reads a file, and the one not verified against real data
-
-`ofx_transactions` reaches no API. That is the point of it — a bank that is not on Open
-Finance still exports OFX — and it is also the only thing in this server that touches the
-filesystem. Two consequences had to be designed for, and one has to be admitted.
-
-**The fence is the design.** Everything else here is contained by §3's three layers, which
-are about HTTP and say nothing about disk. A tool that takes a path from the model is a
-file-read primitive, and this project deliberately keeps its credentials file unreadable — by
-a settings deny rule and a Bash hook — so handing the model an arbitrary read would give back
-exactly what was taken away. So:
-
-- one configured directory, `statements_dir` in `config.yml` or `PLUGGY_MCP_STATEMENTS`,
-  defaulting to `pluggy-mcp/statements`
-- both sides resolved with `Path.resolve()` before comparison, so `../`, an absolute path and
-  a symlink pointing outside are all refused rather than followed
-- `.ofx` and `.qfx` only, so a credentials file cannot be named into range
-- a 32 MiB cap, checked from the directory entry before anything is read
-- nothing echoed but parsed transaction fields: a file with no `<OFX>` element is refused by
-  structure, and the refusal names the file, never a line of its content
-
-Called with no file it lists what is there, because a tool whose argument has to be guessed
-is a tool that invites guessing at paths.
-
-**OFX 1.x is SGML, not XML.** Leaf tags are left unclosed in every real file, so an XML
-parser rejects one outright. The parser treats a close tag as optional: a leaf's value is the
-text that follows it, and the next tag ends it. 2.x is real XML and goes through the same code
-unchanged. Three quirks beyond that, all handled: a header declaring `ENCODING:USASCII` with
-`CHARSET:1252`, which together mean cp1252, so what decodes is trusted over what is declared;
-`TRNAMT` written `-1.234,56` by exporters that ignore the spec; and `DTPOSTED` ranging from
-`YYYYMMDD` to `YYYYMMDDHHMMSS.XXX[-3:BRT]`, whose offset is dropped rather than applied,
-because shifting it moves transactions across day boundaries the bank did not move.
-
-**The columns are `list_transactions`', deliberately.** `amount` is a magnitude and `flow` is
-`out`/`in`, so §10's rule holds across both tools and spending sums the same way whatever the
-source. `flow` comes from the sign of `TRNAMT`, which is the field OFX defines unambiguously;
-`type` keeps the file's own `TRNTYPE` label so the two can be compared, and a row where they
-disagree is **flagged in a warning rather than reinterpreted**. `ACCTID` is printed as its
-last four digits: it is an account number, and the whole of it has no analytical use.
-
-**Not verified against a real bank export, and that is a real gap.** Every other module here
-was measured against live data before it shipped, and §1's whole containment argument rests on
-that. This one could not be: no `.ofx` file exists in this project, and PLAN.md's salvage
-table was wrong to list `ofx.py` as carried over — **it has never existed in this
-repository's history**, so the parser is new code written from the OFX 1.0.2 spec and the
-documented quirks above. It is exercised end to end against a cp1252 fixture with mixed
-decimal conventions, and every escape attempt is refused, but a fixture agreeing with the spec
-is not a bank agreeing with the spec. The sign convention is the most likely thing to be
-wrong, which is why `flow` and `type` are both printed and their disagreement is loud.
-**Until a real export has been read, treat a total from this tool as unreconciled.**
-
-Two bugs worth recording, both caught by tests after the code looked finished:
-
-- `render_statement` existed in both `transactions.py` and `ofx.py`, and `server.py` imported
-  both. The later import won and the OFX tool rendered through the wrong function; nothing
-  failed until a test called it. The renderer is now `render_ofx`, and a test parses
-  `server.py`'s own imports and fails if any name arrives from two modules.
-- The tool first went through `_client()`, which loads credentials, so a machine with no
-  `PLUGGY_CLIENT_ID` could not read a file off its own disk — removing the one property that
-  makes this tool different. It calls `load_config()` instead, and a test asserts it still
-  works with `_state.get` raising.
-
-The other containment that matters here is **double counting**: a file and `list_transactions`
-overlapping a period report the same transaction twice, and nothing can deduplicate them,
-because OFX `FITID` and Pluggy's transaction id are unrelated. The footer says so on every
-call, as §13 does for card bills.
-
-## 20. What is deliberately not here
+## 19. What is deliberately not here
 
 - **`get_identity`** — serves no analysis, and would dump CPF and address into the context
   window and the harness logs.
