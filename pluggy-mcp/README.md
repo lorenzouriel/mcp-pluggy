@@ -1,0 +1,110 @@
+# pluggy-mcp
+
+Read-only MCP server over the [Pluggy](https://docs.pluggy.ai) API (Open Finance Brasil).
+Thin tools that hand back your bank, card, investment and loan data; the model does the
+analysis.
+
+> **In progress.** The first pass works: `list_connections`, `list_accounts` and
+> `list_transactions`. The rest are not built yet.
+> Start with [PLAN.md](PLAN.md) for build order and the open questions,
+> then [DESIGN.md](DESIGN.md) for the decisions and their reasoning.
+
+## Tools
+
+| Tool | What it gives you |
+|---|---|
+| `list_connections` ✅ | Per-connection status and data freshness |
+| `list_accounts` ✅ | Checking, savings and credit-card accounts, with balances |
+| `list_transactions` ✅ | The statement as TSV: posting date, direction, purchase date, installment |
+| `search_transactions` | Search by text, amount range and category, across accounts |
+| `list_credit_card_bills` | Bills: due date, closing date, total, payments, finance charges |
+| `list_investments` | Current portfolio positions, each with its own currency |
+| `list_investment_transactions` | Contributions and withdrawals, to compute returns |
+| `list_loans` | Loans and financing: outstanding balance, rates, installments |
+| `list_categories` | Pluggy's category tree, to filter searches by |
+| `ofx_transactions` | An OFX statement file as TSV — needs no Pluggy account at all |
+
+The first three are the first pass; they settle the output format the rest follow.
+
+## Running it
+
+```bash
+uv sync
+uv run pytest              # 231 tests, no credentials or network needed
+uv run pluggy-mcp          # stdio server; it waits for a client, so this looks idle
+```
+
+Register it with Claude Code from this directory:
+
+```bash
+claude mcp add pluggy -- uv --directory /home/lorenzo/Workspace/Projects/finance-bro/pluggy-mcp run pluggy-mcp
+```
+
+Credentials come from a gitignored `.env`; see Setup below.
+
+## Four things to know before using it
+
+**Data is never fresher than about a day.** Meu Pluggy refreshes each connection every 24
+hours, and nothing here can trigger a sync — a MeuPluggy proxy item cannot be updated through
+the API. So "how much did I spend today" is not a question this can answer. See
+[DESIGN.md §4](DESIGN.md).
+
+**Nothing here can move money.** Pluggy's API can, and three independent layers make that
+surface unreachable. See [DESIGN.md §3](DESIGN.md).
+
+**A credit card's amounts are signed the opposite way from a bank account's.** In Pluggy's own
+data a purchase is negative on a checking account and *positive* on a card, so adding the raw
+column across both subtracts spending from spending. `list_transactions` therefore returns
+`amount` as a magnitude and direction in a separate `flow` column: sum `amount` where
+`flow = out` for spending, whatever the account. See [DESIGN.md §10](DESIGN.md).
+
+**A card bill paid from a checking account appears twice** — once leaving the account, once as
+the purchases on the card. Totals are per account, never blended. The same goes for currency:
+a BRL card carries foreign purchases in their original currency and no exchange rate exists in
+the data, so mixed-currency tables are flagged and never combined.
+See [DESIGN.md §11](DESIGN.md) and [§13](DESIGN.md).
+
+## Setup
+
+Credentials never go in `config.yml`. Either export them, or put them in a
+gitignored `.env`:
+
+```bash
+cp .env.example .env    # then fill in the two values
+```
+
+Read in this order, first one wins: real environment variables, then
+`pluggy-mcp/.env`, then the repo root `.env`.
+
+Prefer the `.env` for day-to-day use. A stdio server inherits the environment of
+whatever launched it — the MCP client, not your shell — so `export` reaches it only
+when the client was started from that same shell.
+
+**`config.yml` is optional in the code and necessary in practice.**
+
+```bash
+cp config/config.example.yml config/config.yml
+```
+
+With no item ids the server asks Pluggy which connections the application has. On a personal
+account that does not work, and it fails in the worst possible way: `GET /v2/items` answers
+`200` with an **empty list** while the items exist and read fine one by one. Discovery sees
+nothing and cannot tell that it is seeing nothing, so there is no error to report.
+
+The practical consequence: **a bank you connect later is invisible with no warning** until you
+add its `itemId` here. Copy each one from the Pluggy Dashboard under Applications → your
+application → Connected Items. Pluggy issues one item per *bank*, not per account.
+
+`list_connections` prints whether it read `config.yml` or discovered the items, so you can
+always tell which of the two you are getting. Configured ids win over discovery, and the two
+are never merged — a list here is also how you read *fewer* connections than you have.
+
+Connecting a bank happens outside this server — creating an item is a write, and nothing here
+can write. It is a four-step job done once per bank, in a browser: connect the banks at
+[meu.pluggy.ai](https://meu.pluggy.ai), enable the **MeuPluggy** connector in the
+[Dashboard](https://dashboard.pluggy.ai) under the *same* account, authorise it from
+Applications → your application → Demo → Connect Account, then copy each `itemId` from
+Connected Items.
+
+If the Dashboard asks for your CPF and a bank approval at that third step, you picked your
+bank's own connector instead of MeuPluggy. That is the mistake everyone makes once.
