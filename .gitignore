@@ -1,0 +1,35 @@
+# Personal configuration. Holds Pluggy item ids — one person's bank connections.
+# Never committed; config/config.example.yml is the template.
+# Path-independent on purpose: moving the project folder must not silently
+# un-ignore this file.
+**/config/config.yml
+
+# Credentials. PLUGGY_CLIENT_ID / PLUGGY_CLIENT_SECRET come from the environment or
+# from a .env, which must never be committed. Matched at any depth on purpose:
+# both pluggy-mcp/.env and the repo root are read.
+.env
+.env.*
+!.env.example
+*.pem
+
+# Perfil financeiro. Renda, saldo-alvo e contas fixas de uma pessoa.
+# Nunca commitado; profile/example/ é o template e esse sim é versionado.
+# Casa só os filhos diretos de profile/, por isso example/ fica de fora.
+**/profile/*.yml
+
+# Bank statements. An OFX export is a full transaction history.
+*.ofx
+*.qfx
+!**/tests/fixtures/*.ofx
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+
+# Node, in case the server ends up in TypeScript
+node_modules/

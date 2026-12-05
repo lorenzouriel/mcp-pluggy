@@ -1,0 +1,35 @@
+[project]
+name = "pluggy-mcp"
+version = "0.0.1"
+description = "Read-only MCP server over the Pluggy API (Open Finance Brasil)"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    # Declared now though M0 ships no tools, so the lockfile pins the SDK the
+    # server will be written against in M1.
+    "mcp>=1.2",
+    "httpx>=0.27",
+    "pyyaml>=6.0",
+    "python-dotenv>=1.0",
+]
+
+[project.scripts]
+pluggy-mcp = "pluggy_mcp.server:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.24",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pluggy_mcp"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
