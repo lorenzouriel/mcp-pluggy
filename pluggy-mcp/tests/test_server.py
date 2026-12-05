@@ -490,6 +490,112 @@ async def test_loans_passes_the_client_items_and_ceiling_through(monkeypatch) ->
     assert out
 
 
+async def test_the_movements_tool_takes_the_documented_arguments(tools) -> None:
+    properties = (
+        tools["list_investment_transactions"].input_schema.get("properties") or {}
+    ).keys()
+
+    assert set(properties) == {"investment_id", "days", "date_from", "date_to", "ids"}
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "Do NOT sum `BUY`",
+        "cost basis still held",
+        "indistinguishable from one that was never bought",
+        "`amount - net`\nis what was withheld",
+        "A `TAX` row moves no money",
+        "narrowing the window is\nhow the purchase",
+    ],
+)
+async def test_the_movements_description_states_every_trap(tools, rule: str) -> None:
+    assert rule in (tools["list_investment_transactions"].description or "")
+
+
+async def test_movements_reads_closed_positions_too(monkeypatch) -> None:
+    """Realised returns live in the withdrawn positions, so they are never skipped."""
+    from pluggy_mcp import server as mod
+    from pluggy_mcp.investments import InvestmentFetch
+    from pluggy_mcp.movements import MovementFetch
+
+    account = _account("aaaaaaaa-0000-0000-0000-000000000000")
+    _stub_state(monkeypatch, [account])
+    seen = {}
+
+    async def fake_investments(client, items, *, max_rows, include_closed):
+        seen["include_closed"] = include_closed
+        return InvestmentFetch()
+
+    async def fake_movements(client, positions, *, max_rows, window):
+        seen["window"] = window
+        seen["max_rows"] = max_rows
+        return MovementFetch()
+
+    monkeypatch.setattr(mod, "fetch_investments", fake_investments)
+    monkeypatch.setattr(mod, "fetch_movements", fake_movements)
+
+    out = await mod.list_investment_transactions()
+
+    assert seen["include_closed"] is True
+    assert seen["window"] is None, "no window asked for means the whole history"
+    assert seen["max_rows"] == 800
+    assert out
+
+
+async def test_movements_passes_a_window_through_only_when_asked(monkeypatch) -> None:
+    from pluggy_mcp import server as mod
+    from pluggy_mcp.investments import InvestmentFetch
+    from pluggy_mcp.movements import MovementFetch
+
+    account = _account("aaaaaaaa-0000-0000-0000-000000000000")
+    _stub_state(monkeypatch, [account])
+    seen = {}
+
+    async def fake_investments(client, items, *, max_rows, include_closed):
+        return InvestmentFetch()
+
+    async def fake_movements(client, positions, *, max_rows, window):
+        seen["window"] = window
+        return MovementFetch()
+
+    monkeypatch.setattr(mod, "fetch_investments", fake_investments)
+    monkeypatch.setattr(mod, "fetch_movements", fake_movements)
+
+    await mod.list_investment_transactions(date_from="2026-01-01", date_to="2026-06-30")
+
+    assert seen["window"].start.isoformat() == "2026-01-01"
+    assert seen["window"].end.isoformat() == "2026-06-30"
+
+
+async def test_movements_refuses_both_a_day_count_and_a_date_range(monkeypatch) -> None:
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    from pluggy_mcp import server as mod
+
+    _stub_state(monkeypatch, [_account("aaaaaaaa-0000-0000-0000-000000000000")])
+
+    with pytest.raises(ToolError, match="not both"):
+        await mod.list_investment_transactions(days=30, date_from="2026-01-01")
+
+
+async def test_an_unknown_investment_id_says_how_to_find_a_real_one(monkeypatch) -> None:
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    from pluggy_mcp import server as mod
+    from pluggy_mcp.investments import InvestmentFetch
+
+    _stub_state(monkeypatch, [_account("aaaaaaaa-0000-0000-0000-000000000000")])
+
+    async def fake_investments(client, items, *, max_rows, include_closed):
+        return InvestmentFetch()
+
+    monkeypatch.setattr(mod, "fetch_investments", fake_investments)
+
+    with pytest.raises(ToolError, match="list_investments with ids=true"):
+        await mod.list_investment_transactions(investment_id="nope")
+
+
 TOOL_CALLS = {
     "list_connections": lambda m: m.list_connections(),
     "list_accounts": lambda m: m.list_accounts(),
@@ -498,6 +604,7 @@ TOOL_CALLS = {
     "list_credit_card_bills": lambda m: m.list_credit_card_bills(),
     "list_investments": lambda m: m.list_investments(),
     "list_loans": lambda m: m.list_loans(),
+    "list_investment_transactions": lambda m: m.list_investment_transactions(),
 }
 
 

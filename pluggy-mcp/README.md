@@ -4,9 +4,10 @@ Read-only MCP server over the [Pluggy](https://docs.pluggy.ai) API (Open Finance
 Thin tools that hand back your bank, card, investment and loan data; the model does the
 analysis.
 
-> **In progress.** Seven tools work: `list_connections`, `list_accounts`,
+> **In progress.** Eight tools work: `list_connections`, `list_accounts`,
 > `list_transactions`, `search_transactions`, `list_credit_card_bills`,
-> `list_investments` and `list_loans`. The rest are not built yet.
+> `list_investments`, `list_investment_transactions` and `list_loans`. The rest
+> are not built yet.
 > Start with [PLAN.md](PLAN.md) for build order and the open questions,
 > then [DESIGN.md](DESIGN.md) for the decisions and their reasoning.
 
@@ -20,7 +21,7 @@ analysis.
 | `search_transactions` ✅ | Search by text, amount range, category and direction, across accounts |
 | `list_credit_card_bills` ✅ | Bills: due date, closing date, total, payments, finance charges |
 | `list_investments` ✅ | Positions with balance, provisioned tax, index rate and maturity |
-| `list_investment_transactions` | Contributions and withdrawals, to compute returns |
+| `list_investment_transactions` ✅ | Purchases, withdrawals and tax, with when money moved |
 | `list_loans` ✅ | Loans and financing: what is owed, the annual cost, the schedule |
 | `list_categories` | Pluggy's category tree, to filter searches by |
 | `ofx_transactions` | An OFX statement file as TSV — needs no Pluggy account at all |
@@ -35,6 +36,13 @@ An investment `balance` is **net of the income tax the bank has provisioned**. T
 column, measured at a fifth of the gain. And `rate` is a share of an index, not a return:
 `100% CDI` tracks CDI, it does not pay 100%. See [DESIGN.md §15](DESIGN.md).
 
+Those positions' movements will **not** give you a return. `invested` is the cost basis still
+held, reduced in proportion to what was withdrawn, so summing the `BUY` rows of
+`list_investment_transactions` and comparing them to a balance is wrong by every withdrawal
+ever made — and 5 positions report withdrawals with no purchase at all. Take the gain from
+`list_investments` and take only the timing from the movements. See
+[DESIGN.md §17](DESIGN.md).
+
 A loan's `totalRemainingAmount` is **not what is owed**: it sums the installments still
 scheduled, interest included, and it is absent on revolving credit that does carry a balance.
 `list_loans` reports the bank's own outstanding balance as `outstanding` and that schedule
@@ -46,7 +54,7 @@ separately. Every rate Pluggy returns is a fraction — a `CET` of `2.146577` is
 
 ```bash
 uv sync
-uv run pytest              # 417 tests, no credentials or network needed
+uv run pytest              # 464 tests, no credentials or network needed
 uv run pluggy-mcp          # stdio server; it waits for a client, so this looks idle
 ```
 

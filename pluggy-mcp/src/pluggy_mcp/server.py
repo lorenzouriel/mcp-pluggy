@@ -21,6 +21,7 @@ from .connections import (
 )
 from .investments import fetch_investments, render_investments
 from .loans import fetch_loans, render_loans
+from .movements import UNKNOWN_POSITION_HINT, fetch_movements, render_movements
 from .search import (
     SEARCH_WINDOW_DAYS,
     CriteriaError,
@@ -349,6 +350,76 @@ async def list_investments(
         api, items, max_rows=config.max_rows, include_closed=include_closed
     )
     return render_investments(fetch, show_ids=ids)
+
+
+@mcp.tool(
+    name="list_investment_transactions",
+    title="List investment movements",
+    annotations=READ_ONLY,
+)
+async def list_investment_transactions(
+    investment_id: str | None = None,
+    days: int | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    ids: bool = False,
+) -> str:
+    """Money moving into and out of investment positions: purchases, withdrawals, tax.
+
+    `investment_id` restricts the result to one position, as listed by
+    list_investments with `ids`. Without a window this returns the whole
+    reported history, which is the default on purpose: narrowing the window is
+    how the purchase that sets a position's cost basis goes missing. `days`, or
+    `date_from`/`date_to`, narrows it; never both.
+
+    Do NOT sum `BUY` and treat it as the amount invested. The `invested` column
+    of list_investments is the cost basis still held, reduced in proportion to
+    the units withdrawn, so it is smaller than everything ever contributed.
+    Summing `BUY` here and comparing it against a position's balance computes a
+    return that is wrong by every withdrawal made. Take a gain from
+    list_investments and take from here only when money moved.
+
+    A position can report withdrawals and no purchase at all, which is
+    indistinguishable from one that was never bought. Never infer a cost basis
+    from a missing `BUY`.
+
+    `amount` is gross and `net` is what reached the account, so `amount - net`
+    is what was withheld. That is not the `income_tax` column, which is only
+    what the bank declared and is often less.
+
+    A `TAX` row moves no money: the levy is taken in units, so the position's
+    quantity falls and `net` is absent. It is not a withdrawal.
+    """
+    api, config = await _client()
+    try:
+        window = (
+            resolve_window(date_from, date_to, days)
+            if (days is not None or date_from or date_to)
+            else None
+        )
+    except WindowError as exc:
+        raise ToolError(str(exc)) from exc
+
+    try:
+        items = await _item_ids(api, config)
+    except (ConfigError, AuthError, DiscoveryUnavailable) as exc:
+        raise ToolError(str(exc)) from exc
+
+    held = await fetch_investments(
+        api, items, max_rows=config.max_rows, include_closed=True
+    )
+    positions = held.positions
+    if investment_id is not None:
+        positions = [p for p in positions if p.investment_id == investment_id]
+        if not positions:
+            raise ToolError(UNKNOWN_POSITION_HINT)
+
+    fetch = await fetch_movements(
+        api, positions, max_rows=config.max_rows, window=window
+    )
+    return render_movements(
+        fetch, show_ids=ids, positions_present=bool(positions)
+    )
 
 
 @mcp.tool(

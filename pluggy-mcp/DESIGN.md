@@ -3,7 +3,7 @@
 Decisions and why. Several exist to prevent a specific failure mode rather than for taste —
 if you are about to change one, read the reasoning first.
 
-Most were made before implementation. **§10, §11, §13, §15 and §16 were not: they are
+Most were made before implementation. **§10, §11, §13 and §15 to §17 were not: they are
 failures the build walked into on real data**, and they are the sections most worth reading,
 because each one
 produced a confident wrong answer before it was understood. Where a measurement contradicted
@@ -19,7 +19,7 @@ is a thin projection of a Pluggy read endpoint.
 
 **The objection, recorded:** all arithmetic then falls on the model, and an LLM summing
 hundreds of rows fails *silently and plausibly*. A wrong total looks exactly like a right one.
-This is accepted deliberately, and contained by §5, §5a, §6, §7 and §10 to §16 — which are
+This is accepted deliberately, and contained by §5, §5a, §6, §7 and §10 to §17 — which are
 therefore not optional polish, they are what makes this design safe.
 
 Every one of those containment sections exists because the failure it describes **actually
@@ -501,7 +501,62 @@ charged, and are left out for the same reason.
 Like `/investments`, `/loans` is page-numbered, returns `total`, and answers `400` without an
 `itemId`, so the read fans out per connection.
 
-## 17. What is deliberately not here
+## 17. Investment movements cannot give you a return on their own
+
+The reason to want `/investments/{id}/transactions` is a return, and the measurement says it
+does not supply one. 332 movements across 101 positions.
+
+**Summing `BUY` is not the `invested` column of §15.** A position's `amountOriginal` is the
+cost basis *still held*: it is reduced in proportion to the units withdrawn. The identity
+
+```
+amountOriginal = sum(BUY amount) x (bought quantity - sold quantity) / bought quantity
+```
+
+held on **94 of the 94 positions where both sides are reported, with no exceptions**. So
+`sum(BUY)` is everything ever contributed — a larger figure — and `sum(BUY)` against a
+position's balance computes a return wrong by every withdrawal ever made. On one live position
+that is 30,000.00 contributed against 22,293.90 still held as basis. The tool therefore says,
+in its own description and its footer, to take the gain from `list_investments` and take only
+*timing* from here.
+
+**Contributions are not complete.** 5 positions report `SELL` rows and no `BUY` at all, one of
+them still open with a balance of R$6,868.90, and 1 position reports no movements whatsoever.
+A missing `BUY` is indistinguishable from a position that was never bought, so the footer
+forbids inferring a cost basis from its absence and the silent positions are named.
+
+**`income_tax` is not the tax withheld.** `amount` is gross and `netAmount` is what reached
+the account. `amount - net` accounted for exactly the declared `incomeTax + iof` on 193 of 329
+rows and **exceeded it on the other 136**, where `net` is a round figure — R$4,712.13 gross
+against R$4,700.00 net with R$1.59 declared, leaving R$10.54 unexplained. `net` was never
+above `amount`. So both columns ship and the footer names `amount - net` as the withholding.
+
+**Eight decimals, not five.** `amount = quantity x unit_price` holds to the cent on 331 of 332
+rows, and it is the only self-check a reader has. Printed to five decimals it holds on **159 of
+332** — the first draft of the renderer did exactly that, and broke the check the footer sends
+the model to by R$0.95 on a R$2,000 row. Units and prices arrive with eight decimals and are
+printed with eight.
+
+Two things left out, having been measured as empty:
+
+- **`movementType`** maps one-to-one onto `type` on all 332 rows (`BUY`/`CREDIT`,
+  `SELL`/`DEBIT`, `TAX`/`DEBIT`), so it carries nothing `type` does not. It would also read
+  backwards: a purchase is a *credit* to the position while money leaves the account.
+- **`description`** is null on all 332 rows, and `date` equals `tradeDate` on all 332.
+
+`indexerPercentage` is also omitted, on 24 rows out of 332 — but it is worth recording that
+where the position-level `rate` is the number `100` (§15), the movement-level
+`indexerPercentage` for the same holding is the fraction `1`. The same quantity, two units,
+two endpoints.
+
+**The window defaults to the whole history**, which is the opposite of `list_transactions`'
+90 days (§5) and deliberate: narrowing it is exactly how the `BUY` that sets a cost basis goes
+missing. Unlike `/v2/transactions`, which rejects every filter parameter (§5a), this endpoint
+accepts `from` and `to` and honours them inclusively on both ends — verified against a
+position with 10 movements, where a boundary date returned 6 from and 8 to, matching the rows
+either side of it. So the window is applied server-side here and client-side there.
+
+## 18. What is deliberately not here
 
 - **`get_identity`** — serves no analysis, and would dump CPF and address into the context
   window and the harness logs.
