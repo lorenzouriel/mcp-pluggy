@@ -19,6 +19,7 @@ from .connections import (
     render_connections,
     resolve_connections,
 )
+from .investments import fetch_investments, render_investments
 from .search import (
     SEARCH_WINDOW_DAYS,
     CriteriaError,
@@ -94,6 +95,18 @@ class _State:
 _state = _State()
 
 
+async def _client() -> tuple[PluggyClient, Config]:
+    """The client and config, with any setup mistake made readable.
+
+    ToolError is the only exception whose message the SDK passes to the model, so
+    every tool goes through here rather than touching _state directly.
+    """
+    try:
+        return await _state.get()
+    except (ConfigError, AuthError) as exc:
+        raise ToolError(str(exc)) from exc
+
+
 @mcp.tool(
     name="list_connections",
     title="List bank connections",
@@ -122,7 +135,7 @@ async def list_connections() -> str:
     # other one reaches the model as a bare "Error executing tool", which would
     # hide exactly the setup mistakes these messages explain.
     try:
-        api, config = await _state.get()
+        api, config = await _client()
         connections, origin = await resolve_connections(api, config.items)
     except (ConfigError, AuthError, DiscoveryUnavailable) as exc:
         raise ToolError(str(exc)) from exc
@@ -150,7 +163,7 @@ async def list_accounts() -> str:
     re-authorising rather than by retrying.
     """
     try:
-        api, config = await _state.get()
+        api, config = await _client()
         items = await _item_ids(api, config)
         fetch = await fetch_accounts(api, items)
     except (ConfigError, AuthError, DiscoveryUnavailable) as exc:
@@ -201,7 +214,7 @@ async def list_transactions(
     except WindowError as exc:
         raise ToolError(str(exc)) from exc
 
-    api, config = await _state.get()
+    api, config = await _client()
     connections, fetch, accounts = await _resolve_accounts(account_id)
     labels = label_accounts(accounts)
     statement = await fetch_statement(
@@ -270,7 +283,7 @@ async def search_transactions(
     except WindowError as exc:
         raise ToolError(str(exc)) from exc
 
-    api, config = await _state.get()
+    api, config = await _client()
     connections, fetch, accounts = await _resolve_accounts(account_id)
     labels = label_accounts(accounts)
     result = await search(
@@ -290,6 +303,51 @@ async def search_transactions(
         degraded=degraded_lines(connections),
         show_ids=ids,
     )
+
+
+@mcp.tool(
+    name="list_investments",
+    title="List investment positions",
+    annotations=READ_ONLY,
+)
+async def list_investments(
+    include_closed: bool = False,
+    ids: bool = False,
+) -> str:
+    """Investment positions with their balances, rates and maturities.
+
+    Open positions only by default; `include_closed` adds the fully withdrawn
+    ones, which carry a balance of 0 and change no total. `ids` adds the
+    investment_id column.
+
+    `balance` is NET of the income tax the bank has already provisioned, which
+    is the `taxes` column. So a position's gross value is `balance + taxes` and
+    its gain is `balance + taxes - invested`. Subtracting `invested` from
+    `balance` alone understates the gain by the entire tax figure. Use `balance`
+    for what the holding is worth today and that formula for what it has earned.
+
+    `rate` is a percentage OF the index named next to it, never an interest
+    rate: "100% CDI" means the position tracks CDI, not that it returns 100%.
+    No projected or realised return is available from Pluggy here.
+
+    A position reporting no `invested` figure cannot have a gain computed at
+    all. Exclude it rather than treating its cost as zero, which would report
+    its whole balance as profit.
+
+    `name` identifies a product, not a position: each deposit into the same
+    product becomes its own row, so one name repeats many times. Use
+    `purchase_date` and `due_date` to tell them apart, or `ids`.
+    """
+    api, config = await _client()
+    try:
+        items = await _item_ids(api, config)
+    except (ConfigError, AuthError, DiscoveryUnavailable) as exc:
+        raise ToolError(str(exc)) from exc
+
+    fetch = await fetch_investments(
+        api, items, max_rows=config.max_rows, include_closed=include_closed
+    )
+    return render_investments(fetch, show_ids=ids)
 
 
 @mcp.tool(
@@ -327,7 +385,7 @@ async def list_credit_card_bills(
     if recent is not None and recent < 1:
         raise ToolError(f"recent must be at least 1, got {recent}")
 
-    api, config = await _state.get()
+    api, config = await _client()
     _, fetch, accounts = await _resolve_accounts(account_id)
     cards = [a for a in accounts if a.is_card]
 
@@ -354,7 +412,7 @@ async def _resolve_accounts(
 ) -> tuple[list, AccountFetch, list[Account]]:
     """Connections, the raw account read, and the accounts a tool should act on."""
     try:
-        api, config = await _state.get()
+        api, config = await _client()
         connections, _ = await resolve_connections(api, config.items)
         fetch = await fetch_accounts(api, [conn.item_id for conn in connections])
     except (ConfigError, AuthError, DiscoveryUnavailable) as exc:

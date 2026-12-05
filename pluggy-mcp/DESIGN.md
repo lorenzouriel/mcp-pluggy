@@ -3,7 +3,7 @@
 Decisions and why. Several exist to prevent a specific failure mode rather than for taste —
 if you are about to change one, read the reasoning first.
 
-Most were made before implementation. **§10, §11 and §13 were not: they are failures the build
+Most were made before implementation. **§10, §11, §13 and §15 were not: they are failures the build
 walked into on real data**, and they are the sections most worth reading, because each one
 produced a confident wrong answer before it was understood. Where a measurement contradicted
 an earlier draft of this file, the correction is recorded in place rather than quietly edited
@@ -18,7 +18,7 @@ is a thin projection of a Pluggy read endpoint.
 
 **The objection, recorded:** all arithmetic then falls on the model, and an LLM summing
 hundreds of rows fails *silently and plausibly*. A wrong total looks exactly like a right one.
-This is accepted deliberately, and contained by §5, §5a, §6, §7 and §10 to §14 — which are
+This is accepted deliberately, and contained by §5, §5a, §6, §7 and §10 to §15 — which are
 therefore not optional polish, they are what makes this design safe.
 
 Every one of those containment sections exists because the failure it describes **actually
@@ -386,7 +386,63 @@ grouping does not add up to the statement. Printing it would invite precisely th
 does not work. If it ever ships it needs the caveat beside it, and the authoritative total
 belongs to this tool either way.
 
-## 15. What is deliberately not here
+## 15. An investment balance is net of tax, and `rate` is not a return
+
+Two traps, both found by measurement, both of the §10 class: the obvious reading is wrong and
+looks right.
+
+**`balance` is net of provisioned income tax.** The bank has already subtracted the IR it
+would withhold on withdrawal, and that figure is the `taxes` column. So:
+
+```
+gross value = balance + taxes
+gain        = balance + taxes - invested
+```
+
+The natural `balance - invested` understates the gain by the entire tax column. Measured on
+the live portfolio: **4,063.08 the naive way against 5,077.52 the real one**, a fifth of the
+gain missing. The identity is not a guess. Dividing `taxes` by the gain computed the correct
+way lands on a Brazilian regressive IR bracket — 22.5% at or under 180 days held, 20% from
+181 — on **14 of the 16 positions that carry a tax figure**, the two exceptions being a R$14
+and a R$1 position where rounding to the cent dominates the ratio. The holding period implied
+by each bracket matches each position's own `purchaseDate`.
+
+`balance` is still the right answer to "what is this worth", because it is what would be
+received on withdrawal today. It is the wrong answer to "what has this earned". Both columns
+ship and the footer states the formula; the server does not compute the gain, per §1.
+
+**`rate` is a share of an index, not an interest rate.** `rate: 100` with `rateType: CDI`
+means the position tracks CDI. Printed bare, `100` reads as a 100% return — so it is rendered
+`100% CDI` and never as a number alone. Live values are 100, 115 and 120, all of CDI.
+
+Three smaller findings that shaped the columns:
+
+**78% of positions are closed.** 74 of 95 report `status: TOTAL_WITHDRAWAL`. They carry a
+balance of exactly 0, so including them corrupts no total — the hazard is noise, not
+arithmetic, and a reader counting rows would say "95 investments" when 21 are held. Open
+positions show by default; `include_closed` brings the rest back and the footer always states
+how many were hidden.
+
+**A name identifies a product, not a position.** 94 of 95 live positions share the single
+name `CDB - NU FINANCEIRA S.A. - ...`, because every deposit into the same product becomes its
+own position. `purchase_date` and `due_date` distinguish them; only the id identifies one.
+
+**A position can have no cost basis at all.** The one mutual fund reports no `amountOriginal`,
+no `rate` and no `dueDate`. Treating its cost as zero would report its whole balance as
+profit, so the footer names such positions and says to exclude them from a gain rather than
+assume a zero.
+
+`quantity` and `value` are deliberately not printed. For fixed income `value` is a unit price
+near 0.01 and `quantity × value` fails to reproduce `balance` on 18 of 95 positions, because
+the product is the gross figure while `balance` is net. `balance + taxes` is the same quantity
+and is exact, so the pair adds width and a reconciliation failure for nothing. `amountProfit`
+is null on every position, which is why the gain has to be derived at all.
+
+Unlike `/v2/transactions`, `/investments` is page-numbered and returns `total`, so truncation
+here states the real count that §5 cannot. It requires an `itemId` — `400` without one — so
+the read fans out per connection, as `/accounts` and `/bills` do.
+
+## 16. What is deliberately not here
 
 - **`get_identity`** — serves no analysis, and would dump CPF and address into the context
   window and the harness logs.

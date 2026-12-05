@@ -79,7 +79,10 @@ async def test_setup_errors_reach_the_model_with_their_message(monkeypatch) -> N
 
 @pytest.mark.parametrize(
     "name",
-    ["list_connections", "list_accounts", "list_transactions", "search_transactions"],
+    [
+        "list_connections", "list_accounts", "list_transactions",
+        "search_transactions", "list_investments",
+    ],
 )
 async def test_every_tool_is_registered(tools, name: str) -> None:
     assert name in tools
@@ -390,3 +393,89 @@ async def test_list_accounts_renders_without_touching_the_network(monkeypatch) -
     out = await mod.list_accounts()
 
     assert account.account_id in out
+
+
+async def test_the_investments_tool_takes_the_documented_arguments(tools) -> None:
+    properties = (tools["list_investments"].input_schema.get("properties") or {}).keys()
+
+    assert set(properties) == {"include_closed", "ids"}
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "NET of the income tax",
+        "balance + taxes - invested",
+        "understates the gain",
+        "percentage OF the index",
+        "its whole balance as profit",
+        "identifies a product, not a position",
+    ],
+)
+async def test_the_investments_description_states_every_trap(tools, rule: str) -> None:
+    assert rule in (tools["list_investments"].description or "")
+
+
+async def test_investments_passes_the_client_items_and_ceiling_through(monkeypatch) -> None:
+    from pluggy_mcp import server as mod
+    from pluggy_mcp.investments import InvestmentFetch
+
+    account = _account("aaaaaaaa-0000-0000-0000-000000000000")
+    api = _stub_state(monkeypatch, [account])
+    seen = {}
+
+    async def fake_investments(client, items, *, max_rows, include_closed):
+        seen.update(
+            client=client, items=list(items),
+            max_rows=max_rows, include_closed=include_closed,
+        )
+        return InvestmentFetch()
+
+    monkeypatch.setattr(mod, "fetch_investments", fake_investments)
+
+    out = await mod.list_investments(include_closed=True)
+
+    assert seen["client"] is api
+    assert seen["items"] == ["9f0d2a3e-1111-4b5c-8d7e-6f5a4b3c2d1e"]
+    assert seen["max_rows"] == 800
+    assert seen["include_closed"] is True
+    assert out
+
+
+TOOL_CALLS = {
+    "list_connections": lambda m: m.list_connections(),
+    "list_accounts": lambda m: m.list_accounts(),
+    "list_transactions": lambda m: m.list_transactions(days=30),
+    "search_transactions": lambda m: m.search_transactions(text="uber"),
+    "list_credit_card_bills": lambda m: m.list_credit_card_bills(),
+    "list_investments": lambda m: m.list_investments(),
+}
+
+
+def test_every_registered_tool_is_exercised_below() -> None:
+    """So a new tool cannot quietly skip the setup-error check."""
+    from pluggy_mcp import server as mod
+
+    registered = {
+        name for name, value in vars(mod).items()
+        if name.startswith(("list_", "search_")) and callable(value)
+        and not name.startswith("_")
+    }
+    assert registered == set(TOOL_CALLS)
+
+
+@pytest.mark.parametrize("name", sorted(TOOL_CALLS))
+async def test_a_setup_error_reaches_the_model_from_every_tool(monkeypatch, name) -> None:
+    """ToolError is the only exception the SDK passes a message for; every other
+    one arrives as a bare "Error executing tool", hiding the fix."""
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    from pluggy_mcp import server as mod
+
+    async def boom():
+        raise mod.ConfigError("PLUGGY_CLIENT_ID is not set")
+
+    monkeypatch.setattr(mod._state, "get", boom)
+
+    with pytest.raises(ToolError, match="PLUGGY_CLIENT_ID"):
+        await TOOL_CALLS[name](mod)

@@ -4,9 +4,9 @@ Read-only MCP server over the [Pluggy](https://docs.pluggy.ai) API (Open Finance
 Thin tools that hand back your bank, card, investment and loan data; the model does the
 analysis.
 
-> **In progress.** Five tools work: `list_connections`, `list_accounts`,
-> `list_transactions`, `search_transactions` and `list_credit_card_bills`. The rest are not
-> built yet.
+> **In progress.** Six tools work: `list_connections`, `list_accounts`,
+> `list_transactions`, `search_transactions`, `list_credit_card_bills` and
+> `list_investments`. The rest are not built yet.
 > Start with [PLAN.md](PLAN.md) for build order and the open questions,
 > then [DESIGN.md](DESIGN.md) for the decisions and their reasoning.
 
@@ -19,7 +19,7 @@ analysis.
 | `list_transactions` ✅ | The statement as TSV: posting date, direction, purchase date, installment |
 | `search_transactions` ✅ | Search by text, amount range, category and direction, across accounts |
 | `list_credit_card_bills` ✅ | Bills: due date, closing date, total, payments, finance charges |
-| `list_investments` | Current portfolio positions, each with its own currency |
+| `list_investments` ✅ | Positions with balance, provisioned tax, index rate and maturity |
 | `list_investment_transactions` | Contributions and withdrawals, to compute returns |
 | `list_loans` | Loans and financing: outstanding balance, rates, installments |
 | `list_categories` | Pluggy's category tree, to filter searches by |
@@ -30,11 +30,16 @@ pulled forward because a card's statement total cannot be derived from its trans
 `search_transactions` filters in this process, because Pluggy has no search endpoint — see
 [DESIGN.md §5a](DESIGN.md).
 
+An investment `balance` is **net of the income tax the bank has provisioned**. The gain is
+`balance + taxes - invested`; the obvious `balance - invested` understates it by the whole tax
+column, measured at a fifth of the gain. And `rate` is a share of an index, not a return:
+`100% CDI` tracks CDI, it does not pay 100%. See [DESIGN.md §15](DESIGN.md).
+
 ## Running it
 
 ```bash
 uv sync
-uv run pytest              # 321 tests, no credentials or network needed
+uv run pytest              # 371 tests, no credentials or network needed
 uv run pluggy-mcp          # stdio server; it waits for a client, so this looks idle
 ```
 
