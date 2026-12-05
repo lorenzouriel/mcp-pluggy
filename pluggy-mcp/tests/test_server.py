@@ -331,6 +331,9 @@ async def test_the_search_tool_takes_the_documented_arguments(tools) -> None:
         "no search endpoint",
         "how many rows were scanned",
         "not that none exist",
+        # Without this pointer list_categories is invisible and the filter misfires.
+        "list_categories",
+        "does NOT reach a\ncategory's children",
     ],
 )
 async def test_the_search_description_states_every_trap(tools, rule: str) -> None:
@@ -596,6 +599,48 @@ async def test_an_unknown_investment_id_says_how_to_find_a_real_one(monkeypatch)
         await mod.list_investment_transactions(investment_id="nope")
 
 
+async def test_the_categories_tool_takes_no_arguments(tools) -> None:
+    """130 rows is the whole vocabulary and costs little, so there is nothing to filter."""
+    properties = (tools["list_categories"].input_schema.get("properties") or {}).keys()
+
+    assert set(properties) == set()
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "A PARENT DOES NOT MATCH ITS CHILDREN.",
+        "a parent with no rows of its own returns\nnothing",
+        "pass each\ndescendant",
+        "Transactions carry the English name",
+        "never filter with it",
+        "a transaction can carry no category\nat all",
+    ],
+)
+async def test_the_categories_description_states_every_trap(tools, rule: str) -> None:
+    assert rule in (tools["list_categories"].description or "")
+
+
+async def test_categories_passes_the_client_and_ceiling_through(monkeypatch) -> None:
+    from pluggy_mcp import server as mod
+    from pluggy_mcp.categories import CategoryTree
+
+    api = _stub_state(monkeypatch, [_account("aaaaaaaa-0000-0000-0000-000000000000")])
+    seen = {}
+
+    async def fake_categories(client, *, max_rows):
+        seen.update(client=client, max_rows=max_rows)
+        return CategoryTree()
+
+    monkeypatch.setattr(mod, "fetch_categories", fake_categories)
+
+    out = await mod.list_categories()
+
+    assert seen["client"] is api
+    assert seen["max_rows"] == 800
+    assert out
+
+
 TOOL_CALLS = {
     "list_connections": lambda m: m.list_connections(),
     "list_accounts": lambda m: m.list_accounts(),
@@ -605,6 +650,7 @@ TOOL_CALLS = {
     "list_investments": lambda m: m.list_investments(),
     "list_loans": lambda m: m.list_loans(),
     "list_investment_transactions": lambda m: m.list_investment_transactions(),
+    "list_categories": lambda m: m.list_categories(),
 }
 
 

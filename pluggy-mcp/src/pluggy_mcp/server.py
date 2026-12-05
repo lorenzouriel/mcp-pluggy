@@ -11,6 +11,7 @@ from mcp.types import ToolAnnotations
 from . import __version__
 from .accounts import Account, AccountFetch, fetch_accounts, label_accounts, render_accounts
 from .bills import fetch_bills, render_bills
+from .categories import fetch_categories, render_categories
 from .client import AuthError, PluggyClient
 from .config import Config, ConfigError, load_config, load_credentials
 from .connections import (
@@ -266,6 +267,12 @@ async def search_transactions(
     METROPOLITANA". Match is on the full description, which the column truncates,
     so a match may sit in text not shown.
 
+    `category` matches Pluggy's own category string, which list_categories
+    prints in full. Call that first: a category filter does NOT reach a
+    category's children, so filtering on a parent such as "Food and drinks"
+    misses "Eating out" entirely, and the names are English even on a Brazilian
+    account.
+
     `flow` is "out" for money leaving or "in" for money arriving. Amounts are
     magnitudes, so `min_amount`/`max_amount` are positive and direction belongs
     in `flow`, never in a negative amount.
@@ -350,6 +357,35 @@ async def list_investments(
         api, items, max_rows=config.max_rows, include_closed=include_closed
     )
     return render_investments(fetch, show_ids=ids)
+
+
+@mcp.tool(
+    name="list_categories",
+    title="List transaction categories",
+    annotations=READ_ONLY,
+)
+async def list_categories() -> str:
+    """Pluggy's whole category tree: the exact strings a category filter must use.
+
+    Call this before filtering list_transactions or search_transactions by
+    category, because the filter is a plain string match against the one
+    category a transaction carries.
+
+    A PARENT DOES NOT MATCH ITS CHILDREN. Filtering on a parent returns only the
+    rows filed at the parent itself, so a parent with no rows of its own returns
+    nothing while its children hold hundreds. To total a category, pass each
+    descendant listed under it and add the results.
+
+    Transactions carry the English name. The Portuguese column is a translation
+    for reading and matches nothing, so never filter with it.
+
+    This is Pluggy's vocabulary, not an account's contents: many categories
+    never appear in a given statement, and a transaction can carry no category
+    at all, which no filter will match.
+    """
+    api, config = await _client()
+    tree = await fetch_categories(api, max_rows=config.max_rows)
+    return render_categories(tree)
 
 
 @mcp.tool(

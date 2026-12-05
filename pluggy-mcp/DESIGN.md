@@ -3,7 +3,7 @@
 Decisions and why. Several exist to prevent a specific failure mode rather than for taste —
 if you are about to change one, read the reasoning first.
 
-Most were made before implementation. **§10, §11, §13 and §15 to §17 were not: they are
+Most were made before implementation. **§10, §11, §13 and §15 to §18 were not: they are
 failures the build walked into on real data**, and they are the sections most worth reading,
 because each one
 produced a confident wrong answer before it was understood. Where a measurement contradicted
@@ -19,7 +19,7 @@ is a thin projection of a Pluggy read endpoint.
 
 **The objection, recorded:** all arithmetic then falls on the model, and an LLM summing
 hundreds of rows fails *silently and plausibly*. A wrong total looks exactly like a right one.
-This is accepted deliberately, and contained by §5, §5a, §6, §7 and §10 to §17 — which are
+This is accepted deliberately, and contained by §5, §5a, §6, §7 and §10 to §18 — which are
 therefore not optional polish, they are what makes this design safe.
 
 Every one of those containment sections exists because the failure it describes **actually
@@ -556,7 +556,56 @@ accepts `from` and `to` and honours them inclusively on both ends — verified a
 position with 10 movements, where a boundary date returned 6 from and 8 to, matching the rows
 either side of it. So the window is applied server-side here and client-side there.
 
-## 18. What is deliberately not here
+## 18. A category filter never reaches a category's children
+
+`/categories` is a fixed vocabulary of 130 entries, 22 at the top level, nested three deep. It
+needs no `itemId`, belongs to no connection, and costs one request. The reason it is a tool at
+all is a single trap, measured against 2,174 live transactions.
+
+**A transaction carries one category string, so filtering on a parent returns only the rows
+filed at the parent itself.** The filter is a string match, and a parent's name is almost
+never a substring of its children's — 4 of some 30 used children are, by accident of naming.
+The result:
+
+| filter | rows returned | rows in the subtree |
+|---|---|---|
+| `Taxes` | **0** | 73 |
+| `Food and drinks` | 2 | 77 |
+| `Transportation` | 7 | 247 |
+| `Transfers` | 279 | 468 |
+
+`Taxes` is the one that matters: the filter returns **nothing**, which reads as "no tax was
+paid", while 73 transactions sit one level below it. So the table prints `level` and the
+resolved `parent` on every row, in an order where a child always follows its parent, and the
+footer leads with the rule in capitals and says to pass every descendant and add the results.
+The server does not sum them, per §1.
+
+**Transactions carry the English description.** Not one of the 130 English names has an accent
+and 71 of the Portuguese ones do, so a filter typed in Portuguese matches nothing at all. The
+`portuguese` column is there to read; the footer says so. The accent folding that `text`
+needs (§5a) is irrelevant here for the same reason.
+
+Two smaller things the data forced:
+
+**`parentId` is wrong on 3 rows.** `02030001` "Real estate financing" carries
+`parentId: 02000000` "Loans and financing", while its own id places it under `02030000`
+"Financing" — the field skips a level. The ids encode the hierarchy in 2-digit groups, and the
+id-derived parent agrees with Pluggy's own `parentDescription` on all 104 rows that have one,
+against `parentId`'s 101. So the parent is resolved from the id, `parentId` is the fallback,
+and the footer names the rows it corrected rather than fixing them quietly. Without this,
+asking for everything under "Financing" misses three categories.
+
+**The id is an opaque string, not a number.** They carry leading zeros (`01000000`) and 4 of
+130 are 9 characters where the rest are 8 (`200300000` "Health insurance", which does occur in
+live transactions). Those four do not decompose into groups, so they keep the `parentId`
+Pluggy sent. Parsing any of them as an integer destroys it.
+
+The tool takes no arguments. The whole tree is 8.6 KB, which is cheaper than any filter would
+be worth, and a model holding all of it can work out a subtree itself. `search_transactions`
+now points at it from its own description, because a `category` argument with no stated
+vocabulary is how the parent trap gets walked into.
+
+## 19. What is deliberately not here
 
 - **`get_identity`** — serves no analysis, and would dump CPF and address into the context
   window and the harness logs.

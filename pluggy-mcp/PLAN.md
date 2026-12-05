@@ -3,14 +3,14 @@
 Thin read-only tools over the Pluggy API. Tools deliver data; the model does the analysis.
 No ledger contract, no categorisation, no deduplication, no server-side aggregation.
 
-Status: **M0 through M3 are built and verified against live data, plus
-`list_credit_card_bills`, `search_transactions`, `list_investments`, `list_loans` and
-`list_investment_transactions`.** Eight tools ship: `list_connections`, `list_accounts`,
-`list_transactions`, `search_transactions`, `list_credit_card_bills`, `list_investments`,
-`list_investment_transactions`, `list_loans`. 464 tests pass, and `list_transactions`
-reconciles to the cent against the raw API across every account and currency. The four
-questions at the bottom of this file are answered, and what the build measured is recorded
-in [DESIGN.md](DESIGN.md) §2, §5, §5a, §8, §10–§17.
+Status: **every planned Pluggy tool is built and verified against live data. Only
+`ofx_transactions`, which needs no Pluggy account, is left.** Nine tools ship:
+`list_connections`, `list_accounts`, `list_transactions`, `search_transactions`,
+`list_credit_card_bills`, `list_investments`, `list_investment_transactions`, `list_loans`,
+`list_categories`. 496 tests pass, and `list_transactions` reconciles to the cent against the
+raw API across every account and currency. The four questions at the bottom of this file are
+answered, and what the build measured is recorded in [DESIGN.md](DESIGN.md) §2, §5, §5a, §8,
+§10–§18.
 
 ## Scope of the first pass
 
@@ -22,8 +22,7 @@ Three tools, in this order, because they settle the output format every later to
 
 Then, once the format is proven on real data: `search_transactions`,
 `list_credit_card_bills`, `list_investments`, `list_investment_transactions`, `list_loans`,
-`list_categories`, `ofx_transactions`. All but `list_categories` and `ofx_transactions` are
-done.
+`list_categories`, `ofx_transactions`. All but `ofx_transactions` are done.
 
 Explicitly **not** building: `refresh_connection` (see DESIGN.md §4), `get_identity`
 (PII into the context window, no analytical value), `list_connectors` (one connector exists).
@@ -129,9 +128,12 @@ work. The authoritative total lives in the bills tool. See DESIGN.md §14.
   Pagamento` renders as `Nu Pagamentos S.A. - Ins`. Unique and usable, but ugly.
 - **The `.env` protection hook has a false positive.** It matches the literal `.env`, which
   also matches `os.environ`, so it blocks scripts that never touch credentials.
-- **The next tools**: `list_categories`, `ofx_transactions`. `list_credit_card_bills`,
-  `search_transactions`, `list_investments`, `list_loans` and
-  `list_investment_transactions` are done.
+- **`ofx_transactions` is the only tool left**, and it is the one that needs no Pluggy
+  account at all. The OFX 1.x SGML parser to carry over already exists and is tested.
+- **63 of Pluggy's 130 categories never appear in this data.** `list_categories` returns the
+  whole vocabulary because telling which ones occur would mean reading every transaction. A
+  model can be filtered against reality by searching for a category and getting no rows, but
+  nothing warns it in advance.
 - **`list_investments` prints no `quantity` or unit price.** For fixed income they are
   internal bookkeeping that fails to reconcile with `balance` on 18 of 95 positions. An
   equities or ETF position would want them, and this portfolio has none to test against.
