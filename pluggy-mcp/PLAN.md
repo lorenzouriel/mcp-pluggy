@@ -3,8 +3,9 @@
 Thin read-only tools over the Pluggy API. Tools deliver data; the model does the analysis.
 No ledger contract, no categorisation, no deduplication, no server-side aggregation.
 
-Status: **M0 through M3 are built and verified against live data.** All three tools of the
-first pass ship: `list_connections`, `list_accounts`, `list_transactions`. 231 tests pass, and
+Status: **M0 through M3 are built and verified against live data, plus
+`list_credit_card_bills`.** Four tools ship: `list_connections`, `list_accounts`,
+`list_transactions`, `list_credit_card_bills`. 269 tests pass, and
 `list_transactions` reconciles to the cent against the raw API across every account and
 currency. The four questions at the bottom of this file are answered, and what the build
 measured is recorded in [DESIGN.md](DESIGN.md) §2, §5, §8, §10–§13.
@@ -110,8 +111,10 @@ real count" half could not be delivered: `/v2` cursor endpoints return no `total
 instead is the range the shown rows actually cover, which is verifiable. DESIGN.md §5.
 
 **4. Sequencing wrinkle.** Took the recommended option: **M3 shipped without the `bill`
-column.** `creditCardMetadata.billId` is present on 525 of 582 card rows, so the data is there
-whenever `list_credit_card_bills` lands and the column can be added without reshaping anything.
+column.** `list_credit_card_bills` has since landed, and it reversed the case for adding it.
+The column existed to let a reader group transactions into statements; measured, that grouping
+reproduces the bill total on none of 20 bills, so printing it would invite a sum that does not
+work. The authoritative total lives in the bills tool. See DESIGN.md §14.
 
 ## Still open
 
@@ -123,9 +126,9 @@ whenever `list_credit_card_bills` lands and the column can be added without resh
   Pagamento` renders as `Nu Pagamentos S.A. - Ins`. Unique and usable, but ugly.
 - **The `.env` protection hook has a false positive.** It matches the literal `.env`, which
   also matches `os.environ`, so it blocks scripts that never touch credentials.
-- **The next tools**, in the original order: `search_transactions`, `list_credit_card_bills`,
-  `list_investments`, `list_investment_transactions`, `list_loans`, `list_categories`,
-  `ofx_transactions`.
+- **The next tools**: `search_transactions`, `list_investments`,
+  `list_investment_transactions`, `list_loans`, `list_categories`, `ofx_transactions`.
+  `list_credit_card_bills` was pulled forward out of this list and is done.
 
 ## Carried over from the old server
 

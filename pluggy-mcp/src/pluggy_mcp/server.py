@@ -9,7 +9,8 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from . import __version__
-from .accounts import Account, fetch_accounts, label_accounts, render_accounts
+from .accounts import Account, AccountFetch, fetch_accounts, label_accounts, render_accounts
+from .bills import fetch_bills, render_bills
 from .client import AuthError, PluggyClient
 from .config import Config, ConfigError, load_config, load_credentials
 from .connections import (
@@ -193,28 +194,7 @@ async def list_transactions(
     except WindowError as exc:
         raise ToolError(str(exc)) from exc
 
-    try:
-        api, config = await _state.get()
-        connections, _ = await resolve_connections(api, config.items)
-        items = [conn.item_id for conn in connections]
-        fetch = await fetch_accounts(api, items)
-    except (ConfigError, AuthError, DiscoveryUnavailable) as exc:
-        raise ToolError(str(exc)) from exc
-
-    accounts: list[Account] = fetch.accounts
-    if account_id:
-        wanted = account_id.strip()
-        accounts = [a for a in accounts if a.account_id == wanted]
-        if not accounts:
-            known = ", ".join(a.account_id for a in fetch.accounts) or "none"
-            raise ToolError(f"no account {wanted!r} behind these connections; known: {known}")
-
-    if not accounts:
-        raise ToolError(
-            "no accounts behind these connections, so there is nothing to read; "
-            "call list_accounts for why"
-        )
-
+    connections, fetch, accounts = await _resolve_accounts(account_id)
     labels = label_accounts(accounts)
     statement = await fetch_statement(
         api, accounts, window, labels=labels, max_rows=config.max_rows
@@ -230,6 +210,90 @@ async def list_transactions(
         degraded=degraded_lines(connections),
         show_ids=ids,
     )
+
+
+@mcp.tool(
+    name="list_credit_card_bills",
+    title="List credit-card bills",
+    annotations=READ_ONLY,
+)
+async def list_credit_card_bills(
+    account_id: str | None = None,
+    recent: int | None = None,
+) -> str:
+    """Statements for every credit card: due date, closing date, total, charges, payments.
+
+    `account_id` restricts the result to one card, as listed by list_accounts.
+    `recent` keeps only that many most recent bills across all cards.
+
+    `total` is the authoritative figure for what a bill came to, and it is the
+    reason to call this tool rather than add up transactions. It is the balance
+    owed on that statement, carrying the previous balance, instalment schedules
+    and interest, so it is NOT the sum of that cycle's purchases. Grouping
+    transactions by their bill does not reproduce it on any bill of this card.
+
+    Do not work out what is still owed by subtracting the payments from the
+    total. A payment listed under a bill is often not a payment of that bill:
+    of 40 payments measured here, 6 matched the total of the bill they sit
+    under, 9 matched a different bill's total, and 25 matched no bill at all.
+
+    A negative total is a credit balance, meaning the card was overpaid, not a
+    debt. A total of 0.00 is a settled bill: Pluggy returns four decimal places
+    and a cleared bill arrives as 0.0029 rather than 0.
+
+    Finance charges whose type begins LATE_PAYMENT are interest and fees for
+    paying late, and are usually the most expensive rows on a card.
+    """
+    if recent is not None and recent < 1:
+        raise ToolError(f"recent must be at least 1, got {recent}")
+
+    api, config = await _state.get()
+    _, fetch, accounts = await _resolve_accounts(account_id)
+    cards = [a for a in accounts if a.is_card]
+
+    if account_id and not cards:
+        kind = accounts[0].kind or "unknown"
+        raise ToolError(
+            f"account {account_id.strip()!r} is a {kind} account, not a credit card, so it "
+            "has no bills; call list_accounts to find the card ids"
+        )
+
+    bills = await fetch_bills(
+        api,
+        cards,
+        labels=label_accounts(accounts),
+        max_rows=config.max_rows,
+        recent=recent,
+    )
+    bills.failures.extend(fetch.failures)
+    return render_bills(bills, cards_present=bool(cards))
+
+
+async def _resolve_accounts(
+    account_id: str | None,
+) -> tuple[list, AccountFetch, list[Account]]:
+    """Connections, the raw account read, and the accounts a tool should act on."""
+    try:
+        api, config = await _state.get()
+        connections, _ = await resolve_connections(api, config.items)
+        fetch = await fetch_accounts(api, [conn.item_id for conn in connections])
+    except (ConfigError, AuthError, DiscoveryUnavailable) as exc:
+        raise ToolError(str(exc)) from exc
+
+    accounts = fetch.accounts
+    if account_id:
+        wanted = account_id.strip()
+        accounts = [a for a in accounts if a.account_id == wanted]
+        if not accounts:
+            known = ", ".join(a.account_id for a in fetch.accounts) or "none"
+            raise ToolError(f"no account {wanted!r} behind these connections; known: {known}")
+
+    if not accounts:
+        raise ToolError(
+            "no accounts behind these connections, so there is nothing to read; "
+            "call list_accounts for why"
+        )
+    return connections, fetch, accounts
 
 
 async def _item_ids(api: PluggyClient, config: Config) -> list[str]:

@@ -4,8 +4,8 @@ Read-only MCP server over the [Pluggy](https://docs.pluggy.ai) API (Open Finance
 Thin tools that hand back your bank, card, investment and loan data; the model does the
 analysis.
 
-> **In progress.** The first pass works: `list_connections`, `list_accounts` and
-> `list_transactions`. The rest are not built yet.
+> **In progress.** Four tools work: `list_connections`, `list_accounts`,
+> `list_transactions` and `list_credit_card_bills`. The rest are not built yet.
 > Start with [PLAN.md](PLAN.md) for build order and the open questions,
 > then [DESIGN.md](DESIGN.md) for the decisions and their reasoning.
 
@@ -17,20 +17,21 @@ analysis.
 | `list_accounts` ✅ | Checking, savings and credit-card accounts, with balances |
 | `list_transactions` ✅ | The statement as TSV: posting date, direction, purchase date, installment |
 | `search_transactions` | Search by text, amount range and category, across accounts |
-| `list_credit_card_bills` | Bills: due date, closing date, total, payments, finance charges |
+| `list_credit_card_bills` ✅ | Bills: due date, closing date, total, payments, finance charges |
 | `list_investments` | Current portfolio positions, each with its own currency |
 | `list_investment_transactions` | Contributions and withdrawals, to compute returns |
 | `list_loans` | Loans and financing: outstanding balance, rates, installments |
 | `list_categories` | Pluggy's category tree, to filter searches by |
 | `ofx_transactions` | An OFX statement file as TSV — needs no Pluggy account at all |
 
-The first three are the first pass; they settle the output format the rest follow.
+The first three settled the output format the rest follow. `list_credit_card_bills` was
+pulled forward because a card's statement total cannot be derived from its transactions.
 
 ## Running it
 
 ```bash
 uv sync
-uv run pytest              # 231 tests, no credentials or network needed
+uv run pytest              # 269 tests, no credentials or network needed
 uv run pluggy-mcp          # stdio server; it waits for a client, so this looks idle
 ```
 

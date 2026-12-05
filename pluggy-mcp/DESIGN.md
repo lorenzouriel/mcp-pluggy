@@ -18,7 +18,7 @@ is a thin projection of a Pluggy read endpoint.
 
 **The objection, recorded:** all arithmetic then falls on the model, and an LLM summing
 hundreds of rows fails *silently and plausibly*. A wrong total looks exactly like a right one.
-This is accepted deliberately, and contained by §5, §6, §7, §10, §11, §12 and §13 — which are
+This is accepted deliberately, and contained by §5, §6, §7 and §10 to §14 — which are
 therefore not optional polish, they are what makes this design safe.
 
 Every one of those containment sections exists because the failure it describes **actually
@@ -290,7 +290,45 @@ Totals are therefore per account, never blended, and `list_transactions` states 
 footer on every call rather than only in its description. A rule in a tool description is read
 once; a rule beside the data is read every time.
 
-## 14. What is deliberately not here
+## 14. A bill total is a balance, not a sum
+
+`Bill.totalAmount` is what was owed on that statement. It carries the previous balance,
+instalment schedules and interest, so it is **not** the sum of that cycle's purchases.
+
+This was tested rather than assumed, because the whole appeal of bills was supposed to be
+reconciling a card against its statement. Grouping a year of card transactions by their own
+`creditCardMetadata.billId` and summing them reproduces the bill total on **none of the 20
+bills**, and the gaps are not a consistent offset. The `billId` link itself is sound — 12 of
+12 distinct ids on transactions resolve to a real bill, no orphans — so the pointer works;
+it is the arithmetic that does not.
+
+**Payments are worse, and this is the sharpest trap in the tool.** A payment listed under a
+bill is frequently not a payment of that bill. Of 40 payments on one card: 6 matched the
+total of the bill they sit under, 9 matched a different bill's total, and 25 matched no bill
+total at all. So `total - payments` is not an amount still owed, however natural that
+arithmetic looks, and the tool says so wherever it prints a payment.
+
+Two smaller measurements that would each produce a wrong figure if missed:
+
+- **`totalAmount` and `minimumPaymentAmount` carry four decimal places.** All 20 bills did.
+  A settled bill arrives as `0.0029` or `-0.0003`, not `0`, so anything under half a cent is
+  shown as `0.00` and a settled bill never renders as `-0.00`. `payments[].amount` and
+  `financeCharges[].amount` are exactly two decimals, so only the two bill-level figures need
+  this.
+- **A negative total is a credit balance**, meaning the card was overpaid, not a debt.
+
+`/bills` is page-numbered and returns `total` and `totalPages`, so it is **the one place §5's
+original promise is keepable**: when truncated it states the real count, "8 of 40 bills". The
+transactions tool cannot, because `/v2` cursor listings carry no count.
+
+**Consequence for the `bill` column** that PLAN.md deferred out of M3 and expected this tool
+to unlock: it is now a worse idea than when it was planned, not a better one. Its purpose was
+to let a reader group transactions into statements, and the measurement above shows that
+grouping does not add up to the statement. Printing it would invite precisely the sum that
+does not work. If it ever ships it needs the caveat beside it, and the authoritative total
+belongs to this tool either way.
+
+## 15. What is deliberately not here
 
 - **`get_identity`** — serves no analysis, and would dump CPF and address into the context
   window and the harness logs.

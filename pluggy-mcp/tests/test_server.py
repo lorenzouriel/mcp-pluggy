@@ -162,3 +162,68 @@ def _account(account_id: str):
         currency="BRL",
         balance=1.0,
     )
+
+
+async def test_bills_tool_is_registered(tools) -> None:
+    assert "list_credit_card_bills" in tools
+
+
+async def test_the_bills_tool_takes_the_documented_arguments(tools) -> None:
+    properties = (tools["list_credit_card_bills"].input_schema.get("properties") or {}).keys()
+
+    assert set(properties) == {"account_id", "recent"}
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "NOT the sum of that cycle's purchases",
+        "not a payment of that bill",
+        "Do not work out what is still owed",
+        "negative total is a credit balance",
+        "LATE_PAYMENT",
+    ],
+)
+async def test_the_bills_description_states_every_trap(tools, rule: str) -> None:
+    assert rule in (tools["list_credit_card_bills"].description or "")
+
+
+async def test_a_recent_below_one_is_refused() -> None:
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    from pluggy_mcp import server as mod
+
+    with pytest.raises(ToolError, match="at least 1"):
+        await mod.list_credit_card_bills(recent=0)
+
+
+async def test_asking_a_bank_account_for_bills_says_why(monkeypatch) -> None:
+    """Otherwise it reads as "no card connected", which would be wrong."""
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    from pluggy_mcp import server as mod
+    from pluggy_mcp.accounts import Account, AccountFetch
+    from pluggy_mcp.connections import Connection
+
+    checking = Account(
+        account_id="e9d2b5a3-ffbd-4c22-8673-48284ea967f3",
+        item_id="9f0d2a3e-1111-4b5c-8d7e-6f5a4b3c2d1e",
+        name="Nubank", kind="BANK", subtype="CHECKING_ACCOUNT",
+        currency="BRL", balance=1.0,
+    )
+
+    async def fake_state():
+        return object(), mod.Config(items=("9f0d2a3e-1111-4b5c-8d7e-6f5a4b3c2d1e",))
+
+    async def fake_connections(api, items):
+        return [Connection(items[0], payload={"status": "UPDATED"})], "config.yml"
+
+    async def fake_accounts(api, items):
+        return AccountFetch(accounts=[checking])
+
+    monkeypatch.setattr(mod._state, "get", fake_state)
+    monkeypatch.setattr(mod, "resolve_connections", fake_connections)
+    monkeypatch.setattr(mod, "fetch_accounts", fake_accounts)
+
+    with pytest.raises(ToolError, match="not a credit card"):
+        await mod.list_credit_card_bills(account_id=checking.account_id)
