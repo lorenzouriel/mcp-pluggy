@@ -58,3 +58,5 @@ unreachable.
 **A credit card's amounts are signed the opposite way from a bank account's.** In Pluggy's own
 data a purchase is negative on a checking account and *positive* on a card, so adding the raw
 column across both subtracts spending from spending.
+
+![architecture](/docs/architecture.png)
