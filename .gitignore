@@ -5,8 +5,8 @@
 **/config/config.yml
 
 # Credentials. PLUGGY_CLIENT_ID / PLUGGY_CLIENT_SECRET come from the environment or
-# from a .env, which must never be committed. Matched at any depth on purpose:
-# both pluggy-mcp/.env and the repo root are read.
+# from a .env, which must never be committed. Matched at any depth on purpose, so
+# that moving the project cannot silently un-ignore it.
 .env
 .env.*
 !.env.example
@@ -33,3 +33,7 @@ build/
 
 # Node, in case the server ends up in TypeScript
 node_modules/
+
+# Reports generated from live bank data. One person's finances: balances,
+# statements, debts. Never committed.
+reports/

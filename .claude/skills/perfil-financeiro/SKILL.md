@@ -106,8 +106,8 @@ de orçamento, e isso é certo. Só não escreva o resultado em arquivo nenhum.
 1. **`list_connections`.** Conexão degradada = fato incompleto, e dimensão escrita sobre
    fato incompleto fica plausível e errada. Avise e pergunte se continua.
 2. **`ls profile/`.** O que já existe não é refeito. O skill é retomável.
-3. **Veja quais ferramentas existem** antes de prometer derivar. Hoje só
-   `list_connections` está pronta; as outras estão no `PLAN.md`.
+3. **Veja quais ferramentas existem** antes de prometer derivar. As nove estão
+   prontas; o `README.md` lista o que cada uma entrega.
 
 ## A ordem
 

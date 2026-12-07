@@ -69,14 +69,14 @@ Deu certo se: a conexão aparece na aplicação e sai do estado de espera.
 
 Específico deste repositório, não da Pluggy.
 
-Credenciais nunca vão no `config.yml`. Em `pluggy-mcp/.env`:
+Credenciais nunca vão no `config.yml`. No `.env` na raiz do repositório:
 
 ```
 PLUGGY_CLIENT_ID=...
 PLUGGY_CLIENT_SECRET=...
 ```
 
-Os item ids vão em `pluggy-mcp/config/config.yml` (`cp config/config.example.yml
+Os item ids vão em `config/config.yml` (`cp config/config.example.yml
 config/config.yml`). Copie cada proxy `itemId` do Dashboard em **Applications → sua
 aplicação → Connected Items**. Pluggy emite um item por *banco*, não por conta.
 
