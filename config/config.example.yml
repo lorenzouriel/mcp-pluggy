@@ -1,0 +1,10 @@
+# Copy to config/config.yml and fill in your own item ids.
+#
+# items:
+#   - 00000000-0000-0000-0000-000000000000
+#   - 11111111-1111-1111-1111-111111111111
+
+# Row ceiling for list_transactions. Above it the response is marked TRUNCATED
+# and must not be summed. MCP_MAX_ROWS in the environment overrides this.
+#
+# max_rows: 800
