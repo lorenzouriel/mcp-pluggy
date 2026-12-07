@@ -14,7 +14,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "jq -r '.tool_input.command // \"\"' | grep -qF '.env' && printf '%s' '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"Blocked: this command names a .env file, which holds the Pluggy credentials. Their values are never needed here -- the server reads them itself at runtime. Use .env.example for the variable names.\"},\"systemMessage\":\"Blocked a shell command that named a .env file\"}' || printf '%s' '{}'"
+            "command": "jq -r '.tool_input.command // \"\"' | grep -qE '\\.env($|[^A-Za-z0-9_])' && printf '%s' '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"Blocked: this command names a .env file, which holds the Pluggy credentials. Their values are never needed here -- the server reads them itself at runtime. Use .env.example for the variable names.\"},\"systemMessage\":\"Blocked a shell command that named a .env file\"}' || printf '%s' '{}'"
           }
         ]
       }
